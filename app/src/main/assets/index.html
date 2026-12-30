@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>قائمة دار الآثار</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><div class="w">
+  <div class="bar"><span id="who"></span><span><button id="mg" hidden>التحكم</button><button id="up">تحديث التطبيق</button><button id="out">خروج</button></span></div>
+  <div class="brand"><img alt="دار الآثار" src="logo.png"></div>
+  <div class="pills"><span>دار الآثار للنشر والتوزيع</span><span id="cb"></span><span id="cp"></span></div>
+  <h1>قائمة دار الآثار 2027</h1>
+  <p>ابحث بالعنوان أو المؤلف أو المحقق أو الناشر أو التصنيف أو الكود. السعر المعروض هو سعر القطاعي.</p>
+  <div class="tabs" id="tb"></div>
+  <div class="s"><div class="in"><input id="q" placeholder="اكتب اسم الكتاب أو المؤلف..." autocomplete="off"><button id="cl" aria-label="مسح">✕</button></div>
+  <button id="mic" aria-label="بحث بالصوت"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
+</div></header>
+<main><div id="n"></div><div id="l"></div></main>
+<div id="lg"><div class="box">
+  <div class="logo"><img alt="دار الآثار" src="logo.png"></div>
+  <label for="us">اسم المستخدم</label><select id="us"></select>
+  <label class="chk"><input type="checkbox" id="pin"> 📌 ثبّت اسمي</label>
+  <label for="pw">الباسورد</label><input class="fi" id="pw" type="password" dir="ltr" autocomplete="off" autocapitalize="off">
+  <label class="chk"><input type="checkbox" id="see"> 👁 اظهر الباسورد</label>
+  <div id="er"></div><button class="gold" id="go">دخول</button>
+  <button class="ghost" id="owner">دخول المدير لأول مرة</button>
+  <button class="ghost" id="up2">تحديث التطبيق</button>
+</div></div>
+<div id="ad" hidden><div class="box" id="ab"></div></div>
+<div id="sh"><div id="bx"></div></div>
+<input type="file" id="file" hidden>
+<script src="xlsx.full.min.js"></script>
+<script src="app.js"></script>
+</body></html>

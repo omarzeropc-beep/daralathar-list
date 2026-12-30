@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signed() { return request.auth != null; }
+    function isOwner() { return signed() && request.auth.token.email == 'omar@daralathar.list'; }
+    function hasProfile() { return signed() && exists(/databases/$(database)/documents/profiles/$(request.auth.uid)); }
+    function me() { return get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data; }
+    function isAdmin() { return isOwner() || (hasProfile() && me().r == 4); }
+    function sees(list, level) { return isAdmin() || (hasProfile() && me().r >= level && list in me().l); }
+
+    // أسماء المستخدمين بس، عشان القائمة المنسدلة
+    match /public/users { allow read: if true; allow write: if isAdmin(); }
+    match /private/{doc} { allow read, write: if isAdmin(); }
+    match /profiles/{uid} {
+      allow read: if signed() && (request.auth.uid == uid || isAdmin());
+      allow write: if isAdmin();
+    }
+    match /lists/{list} {
+      match /meta/{doc}  { allow read: if sees(list, 1); allow write: if isAdmin(); }
+      match /base/{doc}  { allow read: if sees(list, 1); allow write: if isAdmin(); }
+      match /whole/{doc} { allow read: if sees(list, 2); allow write: if isAdmin(); }
+      match /buy/{doc}   { allow read: if sees(list, 3); allow write: if isAdmin(); }
+    }
+  }
+}

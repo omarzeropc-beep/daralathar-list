@@ -1,0 +1,265 @@
+'use strict';
+// مفيش أي بيانات أو باسوردات هنا: كل حاجة في Firebase ومحمية بقواعد firestore.rules
+const KEY='AIzaSyCg70E-DiDRBrlBHZUNXhg202KoqB8s67g', PROJECT='daralathar-list-85b09';
+const OWNER='omar@daralathar.list';
+const AUTH='https://identitytoolkit.googleapis.com/v1/accounts:';
+const DB=`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/`;
+const LS={all:'قائمة كل الكتب',fair:'قائمة معرض الكتاب'};
+const LV=[[1,'قطاعي فقط'],[2,'قطاعي وجملة'],[3,'كل الأسعار'],[4,'تحكم كامل']];
+const HEAD=['كود الصنف','اسم الصنف','العدد داخل الطرد','سعر جملة','خصم %','سعر قطاعى','آخر سعر شراء','مكان الكتاب على الرف','مكان آخر على الرف','التصنيف','الناشر','المؤلف','المحقق / الشارح','رقم الإيداع','الترقيم الدولي'];
+const BASE=[0,1,2,4,5,7,8,9,10,11,12,13,14], CHUNK=1500;
+const $=id=>document.getElementById(id);
+const {who,mg,up,up2,out,cb,cp,tb,q,cl,mic,n,l,lg,us,pin,pw,see,er,owner,ad,ab,sh,bx,file}=Object.fromEntries(
+  'who mg up up2 out cb cp tb q cl mic n l lg us pin pw see er owner ad ab sh bx file'.split(' ').map(i=>[i,$(i)]));
+
+let token='', me=null, dir=[], cur='all', D=[], K=[], G=[], shown=0, all=false, session=0;
+
+const clean=s=>String(s).replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632).replace(/[۰-۹]/g,c=>c.charCodeAt(0)-1776).replace(/[\s\u200e\u200f]/g,'').toLowerCase();
+// Firebase بيرفض أقل من 6 حروف، فالقصير بيتكمل
+const secret=p=>{const c=clean(p);return c.length<6?c+'#daralathar':c};
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
+
+async function call(url,method,body,auth=true){
+  let r;
+  try{r=await fetch(url,{method,headers:{'Content-Type':'application/json',...(auth&&token?{Authorization:'Bearer '+token}:{})},body:body&&JSON.stringify(body)})}
+  catch(e){throw new Error('مفيش اتصال بالإنترنت')}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const err=new Error((j.error&&j.error.message)||('خطأ '+r.status));err.status=r.status;throw err}
+  return j;
+}
+const enc=v=>Array.isArray(v)?{arrayValue:{values:v.map(enc)}}:typeof v==='number'?{integerValue:String(v)}:typeof v==='object'?{mapValue:{fields:fields(v)}}:{stringValue:String(v)};
+const fields=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,enc(v)]));
+const dec=v=>'stringValue'in v?v.stringValue:'integerValue'in v?+v.integerValue:'arrayValue'in v?(v.arrayValue.values||[]).map(dec):'mapValue'in v?obj(v.mapValue.fields):null;
+const obj=f=>Object.fromEntries(Object.entries(f||{}).map(([k,v])=>[k,dec(v)]));
+async function getDoc(path){try{return obj((await call(DB+path,'GET')).fields)}catch(e){if(e.status===404)return null;throw e}}
+const setDoc=(path,data)=>call(DB+path,'PATCH',{fields:fields(data)});
+const delDoc=path=>call(DB+path,'DELETE');
+
+const signIn=(email,password)=>call(AUTH+'signInWithPassword?key='+KEY,'POST',{email,password,returnSecureToken:true},false);
+const signUp=(email,password)=>call(AUTH+'signUp?key='+KEY,'POST',{email,password,returnSecureToken:true},false);
+const newEmail=()=>'u'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)+'@daralathar.list';
+
+/* ---------- الدخول ---------- */
+async function loadDir(){
+  er.textContent='';
+  try{const d=await getDoc('public/users');dir=(d&&d.users)||[]}catch(e){er.textContent=e.message;dir=[]}
+  us.innerHTML=dir.map((u,i)=>`<option value="${i}">${esc(u.n)}</option>`).join('');
+  const i=dir.findIndex(u=>u.id===store.get('pin'));if(i>=0){us.value=i;pin.checked=true}
+  owner.hidden=dir.length>0;
+}
+async function login(email){
+  const password=pw.value;
+  if(!email){er.textContent='مفيش مستخدمين لسه، المدير يدخل الأول';return}
+  if(!clean(password)){er.textContent='اكتب الباسورد';return}
+  er.textContent='جارٍ الدخول...';
+  try{
+    const a=await signIn(email,secret(password));token=a.idToken;
+    let p=await getDoc('profiles/'+a.localId);
+    if(email===OWNER){
+      if(!p){p={id:'owner',n:'عمر سليمان',r:4,l:Object.keys(LS)};await setDoc('profiles/'+a.localId,p)}
+      if(!dir.length){dir=[{id:'owner',n:p.n,e:OWNER,uid:a.localId,r:4,l:p.l}];await saveDir()}
+    }
+    if(!p)throw new Error('الحساب ده اتلغى');
+    me={...p,uid:a.localId,email};
+    store.set('pin',pin.checked?p.id:null);
+    pw.value='';er.textContent='';who.textContent='👤 '+p.n;mg.hidden=p.r<4;lg.hidden=true;
+    const mine=myLists();cur=mine[0];tabs();await openList();
+  }catch(e){
+    token='';me=null;
+    er.textContent=/INVALID_LOGIN|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(e.message)?'الباسورد غلط':/TOO_MANY/.test(e.message)?'محاولات كتير، استنى شوية':e.message;
+  }
+}
+$('go').onclick=()=>login(dir[us.value]&&dir[us.value].e);
+pw.onkeydown=e=>{if(e.key==='Enter')$('go').onclick()};
+owner.onclick=()=>login(OWNER);
+see.onchange=()=>pw.type=see.checked?'text':'password';
+out.onclick=()=>{session++;token='';me=null;D=[];K=[];G=[];q.value='';sh.className='';bx.innerHTML='';l.innerHTML='';ad.hidden=true;lg.hidden=false;loadDir()};
+const update=()=>window.Native?Native.update():alert('التحديث بيشتغل من التطبيق بس');
+up.onclick=up2.onclick=update;
+
+/* ---------- القوائم ---------- */
+const myLists=()=>me.r>3?Object.keys(LS):((me.l&&me.l.length)?me.l:['all']);
+function tabs(){tb.innerHTML=myLists().map(i=>`<button data-l="${i}" class="${i===cur?'on':''}">${LS[i]}</button>`).join('')}
+tb.onclick=e=>{const b=e.target.closest('[data-l]');if(b){cur=b.dataset.l;q.value='';all=false;tabs();openList()}};
+
+// كاش على الموبايل عشان القائمة ما تتنزلش كل مرة. كل صلاحية بتقرأ الأجزاء المسموحة بس
+const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('list',1);r.onupgradeneeded=()=>r.result.createObjectStore('c');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+async function cache(key,val){try{const db=await idb();return await new Promise(ok=>{const s=db.transaction('c',val===undefined?'readonly':'readwrite').objectStore('c');const r=val===undefined?s.get(key):s.put(val,key);r.onsuccess=()=>ok(r.result);r.onerror=()=>ok()})}catch(e){}}
+async function part(list,name,meta){
+  const key=list+'/'+name, hit=await cache(key);
+  if(hit&&hit.v===meta.v)return hit.rows;
+  const chunks=await Promise.all(Array.from({length:meta.chunks},(_,i)=>getDoc(`lists/${list}/${name}/${i}`)));
+  const rows=chunks.flatMap(c=>JSON.parse(c.d));
+  await cache(key,{v:meta.v,rows});return rows;
+}
+async function openList(){
+  const s=++session, list=cur;
+  D=[];K=[];cb.textContent=cp.textContent='';l.innerHTML='';n.textContent='جارٍ تحميل القائمة...';
+  try{
+    const meta=await getDoc(`lists/${list}/meta/info`);
+    if(s!==session)return;
+    if(!meta){n.textContent='';l.innerHTML=`<div class="card home"><h2>${LS[list]}</h2><p>القائمة لسه ما اتضافتش.</p></div>`;return}
+    const [base,whole,buy]=await Promise.all([part(list,'base',meta),me.r>1?part(list,'whole',meta):null,me.r>2?part(list,'buy',meta):null]);
+    if(s!==session)return;
+    D=base.map((b,i)=>{const r=Array(15).fill('');BASE.forEach((col,k)=>r[col]=b[k]);if(whole)r[3]=whole[i];if(buy)r[6]=buy[i];return r});
+    K=D.map(r=>[norm(r[1]),norm([r[1],r[11],r[12],r[10],r[9],r[0]].join(' '))]);
+    cb.textContent=num(D.length)+' كتاب';cp.textContent=num(new Set(D.map(r=>r[10]).filter(Boolean)).size)+' ناشر';
+    go();
+  }catch(e){if(s===session){n.textContent='';l.innerHTML=`<div class="card home"><p>تعذر تحميل القائمة: ${esc(e.message)}</p></div>`}}
+}
+
+/* ---------- البحث والعرض ---------- */
+const norm=s=>String(s).replace(/[\u064B-\u065F\u0670\u0640]/g,'').replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632).toLowerCase().replace(/\s+/g,' ').trim();
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const val=x=>x===''||x===undefined?'—':esc(x), num=x=>x.toLocaleString('en');
+const base=s=>String(s).replace(/\s+-\s+دار.*$/,'');
+const line=(k,v)=>v===''?'':`<div><i>${k}:</i> ${esc(v)}</div>`;
+const ed=(i,k)=>{const r=D[i];return `<div class="ed" data-i="${i}">${k?`<span class="no">${k}</span>`:''}<div class="inf">${line('المؤلف',r[11])}${line('المحقق',r[12])}${line('الناشر',r[10])}<span class="tag">كود: ${esc(r[0])}</span>${r[9]===''?'':`<span class="tag">التصنيف: ${esc(r[9])}</span>`}</div><div class="pr">سعر القطاعي<b>${val(r[5])}<small>جنيه</small></b></div></div>`};
+function more(){
+  const p=G.slice(shown,shown+30);shown+=p.length;const old=$('mr');if(old)old.remove();
+  l.insertAdjacentHTML('beforeend',p.map(g=>`<article class="card"><div class="th"><h3>${esc(base(D[g[0]][1]))}</h3>${g.length>1?`<span class="badge">${g.length===2?'إصداران':g.length+(g.length<11?' إصدارات':' إصدار')}</span>`:''}</div>${g.map((i,k)=>ed(i,g.length>1?k+1:0)).join('')}</article>`).join('')+(shown<G.length?'<button class="gold" id="mr">عرض المزيد</button>':''));
+}
+function go(){
+  const v=norm(q.value),w=v.split(' ');cl.style.display=v?'block':'none';
+  if(!D.length)return;
+  l.innerHTML='';shown=0;
+  if(!v&&!all){n.textContent='';l.innerHTML=`<div class="card home"><h2>${num(D.length)} كتاب في القائمة</h2><p>اكتب أو قول اسم الكتاب وهنطلّعلك سعر القطاعي وكل إصداراته.</p><h4>جرّب تبحث عن:</h4><div class="chips">${['الأدب المفرد','بلوغ المرام','رياض الصالحين','قصص الأنبياء','شرح العقيدة الطحاوية','صحيح البخاري'].map(x=>`<button>${x}</button>`).join('')}</div><button class="gold" id="al">تصفّح كل الكتب</button></div>`;return}
+  const h=[];D.forEach((r,i)=>{if(!v||w.every(x=>K[i][1].includes(x)))h.push([!v?0:String(r[0])===v?0:K[i][0].startsWith(v)?1:K[i][0].includes(v)?2:3,i])});h.sort((a,b)=>a[0]-b[0]);
+  const m=new Map;for(const [,i] of h){const t=norm(base(D[i][1]));m.has(t)?m.get(t).push(i):m.set(t,[i])}G=[...m.values()];
+  n.textContent=h.length?`لقينا ${num(h.length)} كتاب في ${num(G.length)} عنوان`:'مفيش كتاب بالاسم ده';more();
+}
+const EYE='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
+function openCard(i){
+  const r=D[i];
+  bx.innerHTML=`<h2>${esc(r[1])}</h2>${line('المؤلف',r[11])}${line('الناشر',r[10])}<div class="ps"><div>قطاعي<b>${val(r[5])}</b></div>${me.r>1?`<div class="w">جملة<b>${val(r[3])}</b></div>`:''}${me.r>2?`<button class="buy" aria-pressed="false" data-v="${val(r[6])}"><span>شراء ${EYE}</span><b>•••</b></button>`:''}</div><div class="tb">${[0,4,2,7,8,9,12,13,14].map(j=>`<div class="f">${HEAD[j]}<b>${val(r[j])}</b></div>`).join('')}</div><button class="x">إغلاق</button>`;
+  sh.className='on';bx.scrollTop=0;
+}
+const setQ=v=>{q.value=v;all=false;go()};
+q.oninput=()=>{all=false;go()};
+cl.onclick=()=>{setQ('');q.focus()};
+l.onclick=e=>{const t=e.target,c=t.closest('.ed');if(c){q.blur();openCard(+c.dataset.i)}else if(t.id==='mr')more();else if(t.id==='al'){all=true;go()}else if(t.closest('.chips button'))setQ(t.textContent)};
+sh.onclick=e=>{
+  const y=e.target.closest('.buy');
+  if(y){const on=y.getAttribute('aria-pressed')!=='true';y.setAttribute('aria-pressed',on);y.querySelector('b').innerHTML=on?y.dataset.v:'•••';return}
+  if(e.target===sh||e.target.className==='x')sh.className='';
+};
+window.onVoice=t=>setQ(String(t).replace(/[.؟!]+$/,''));
+mic.onclick=()=>window.Native?Native.voice():alert('الصوت بيشتغل من التطبيق بس');
+window.onBack=()=>{if(sh.className){sh.className='';return true}if(!ad.hidden){ad.hidden=true;return true}return false};
+
+/* ---------- التحكم ---------- */
+const saveDir=async()=>{
+  await setDoc('private/users',{users:dir.map(({id,n,e,uid,r,l})=>({id,n,e,uid,r,l}))});
+  await setDoc('public/users',{users:dir.map(({id,n,e})=>({id,n,e}))});
+};
+const row=u=>{const boss=u.id==='owner';return `<div class="u" data-id="${esc(u.id||'')}"><input class="fi" data-k="n" value="${esc(u.n)}" placeholder="الاسم" ${boss?'readonly':''}>
+<label>🔑 تغيير الباسورد<input class="fi" data-k="p" dir="ltr" autocomplete="off" autocapitalize="off" placeholder="اكتب الباسورد الجديد"></label>
+<select data-k="r" ${boss?'disabled':''}>${LV.filter(([v])=>boss?v===4:v<4).map(([v,t])=>`<option value="${v}" ${v===u.r?'selected':''}>${t}</option>`).join('')}</select>
+<span class="lt">القوائم اللي تظهر له:</span>${Object.entries(LS).map(([k,t])=>`<label class="chk"><input type="checkbox" data-c="${k}" ${(u.l||[]).includes(k)?'checked':''} ${boss?'disabled':''}> ${t}</label>`).join('')}
+${boss||!u.id?'':'<button class="ghost" data-del>حذف المستخدم</button>'}</div>`};
+function admin(msg=''){
+  ab.innerHTML=`<h2>التحكم</h2><div class="msg" id="msg">${esc(msg)}</div>
+<button class="ghost" data-up="all">📤 رفع ملف Excel: قائمة كل الكتب</button>
+<button class="ghost" data-up="fair">📤 رفع ملف Excel: قائمة المعرض</button>
+<button class="ghost" id="imp">👥 استيراد ملف المستخدمين</button>
+<h2 style="margin-top:14px">المستخدمين</h2>${dir.map(row).join('')}
+<button class="x" id="add">+ مستخدم جديد</button><button class="gold" id="sv">حفظ</button><button class="x" id="bk">رجوع</button>`;
+  ad.hidden=false;
+}
+const say=t=>{const m=$('msg');if(m){m.textContent=t;m.scrollIntoView({block:'nearest'})}};
+mg.onclick=async()=>{try{const d=await getDoc('private/users');dir=(d&&d.users)||[];admin()}catch(e){alert(e.message)}};
+
+// إنشاء أو تعديل مستخدم. تغيير باسورد شخص تاني = حساب جديد وإلغاء القديم
+async function saveUser(old,u,password){
+  if(old&&old.id==='owner'){
+    if(password){const a=await call(AUTH+'update?key='+KEY,'POST',{idToken:token,password:secret(password),returnSecureToken:true},false);token=a.idToken}
+    return old;
+  }
+  let {uid,e}=old||{};
+  if(password){e=newEmail();uid=(await signUp(e,secret(password))).localId}
+  const rec={id:old?old.id:uid,n:u.n,e,uid,r:u.r,l:u.l};
+  await setDoc('profiles/'+uid,{id:rec.id,n:rec.n,r:rec.r,l:rec.l});
+  if(old&&old.uid!==uid)await delDoc('profiles/'+old.uid);
+  return rec;
+}
+// بيحفظ الدليل بعد كل مستخدم عشان لو النت قطع ما يضيعش حساب
+async function saveAll(items){
+  for(const {old,u,password} of items){
+    const rec=await saveUser(old,u,password);
+    const i=dir.findIndex(x=>x.id===rec.id);i<0?dir.push(rec):dir[i]=rec;
+    await saveDir();
+  }
+}
+function formItems(){
+  return [...ab.querySelectorAll('.u')].map(d=>{
+    const f=k=>d.querySelector(`[data-k=${k}]`).value.trim(), old=dir.find(x=>x.id===d.dataset.id);
+    const u={n:f('n'),r:+f('r'),l:[...d.querySelectorAll('[data-c]:checked')].map(c=>c.dataset.c)}, password=f('p');
+    const same=old&&!password&&old.n===u.n&&old.r===u.r&&String(old.l)===String(u.l);
+    return same?null:{old,u,password};
+  }).filter(Boolean);
+}
+let upTarget='';
+ab.onclick=async e=>{
+  const t=e.target;
+  if(t.id==='bk'){ad.hidden=true;return}
+  if(t.id==='add'){t.insertAdjacentHTML('beforebegin',row({n:'',r:1,l:['all']}));return}
+  if(t.dataset.up){upTarget=t.dataset.up;file.accept='';file.value='';file.click();return}
+  if(t.id==='imp'){upTarget='users';file.value='';file.click();return}
+  try{
+    if(t.dataset.del!==undefined){
+      const u=dir.find(x=>x.id===t.closest('.u').dataset.id);
+      if(!confirm('حذف '+u.n+'؟'))return;
+      await delDoc('profiles/'+u.uid);dir=dir.filter(x=>x!==u);await saveDir();admin('✓ اتحذف');
+    }
+    if(t.id==='sv'){
+      const items=formItems();
+      if(items.some(i=>!i.u.n||(!i.old&&!i.password)))return say('اكتب الاسم والباسورد لكل مستخدم جديد');
+      if(items.some(i=>!i.u.l.length&&!(i.old&&i.old.id==='owner')))return say('اختار قائمة واحدة على الأقل لكل مستخدم');
+      t.disabled=true;say('جارٍ الحفظ...');await saveAll(items);admin('✓ اتحفظ');
+    }
+  }catch(err){t.disabled=false;say('حصلت مشكلة: '+err.message)}
+};
+
+/* ---------- رفع القوائم ---------- */
+function readSheet(buf){
+  const wb=XLSX.read(buf,{type:'array'});
+  const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:''});
+  const hi=rows.findIndex(r=>r.some(c=>norm(c)===norm('كود الصنف')));
+  if(hi<0)throw new Error('مش لاقي عمود "كود الصنف" في الملف');
+  const head=rows[hi].map(c=>norm(c));
+  const names=[...HEAD];names[8]=['مكان اهر','مكان آخر على الرف','مكان اخر'];
+  const at=names.map(h=>head.findIndex(c=>[].concat(h).some(x=>c===norm(x))));
+  const missing=[0,1,3,5,6].filter(i=>at[i]<0).map(i=>HEAD[i]);
+  if(missing.length)throw new Error('أعمدة ناقصة: '+missing.join('، '));
+  const cell=v=>typeof v==='number'?Math.round(v*100)/100:String(v).trim();
+  return rows.slice(hi+1).filter(r=>String(r[at[0]]).trim()!=='').map(r=>at.map(i=>i<0?'':cell(r[i])));
+}
+async function upload(list,rows){
+  const chunks=Math.ceil(rows.length/CHUNK), v=Date.now();
+  const parts={base:r=>BASE.map(c=>r[c]),whole:r=>r[3],buy:r=>r[6]};
+  for(const [name,pick] of Object.entries(parts))
+    for(let i=0;i<chunks;i++){
+      say(`جارٍ الرفع... ${name} ${i+1}/${chunks}`);
+      await setDoc(`lists/${list}/${name}/${i}`,{d:JSON.stringify(rows.slice(i*CHUNK,(i+1)*CHUNK).map(pick))});
+    }
+  await setDoc(`lists/${list}/meta/info`,{chunks,v,count:rows.length});
+}
+file.onchange=async()=>{
+  const f=file.files[0];if(!f)return;
+  try{
+    if(upTarget==='users'){
+      const wanted=JSON.parse(await f.text()).users;
+      say('جارٍ إنشاء المستخدمين...');
+      await saveAll(wanted.filter(w=>!dir.some(d=>d.n===w.n)).map(w=>({old:null,u:{n:w.n,r:w.r,l:w.l},password:w.p})));
+      admin('✓ اتضاف المستخدمين');
+    }else{
+      say('جارٍ قراءة الملف...');
+      const rows=readSheet(await f.arrayBuffer());
+      if(!confirm(`الملف فيه ${rows.length} صنف. يتحط مكان ${LS[upTarget]}؟`))return say('');
+      await upload(upTarget,rows);say(`✓ اترفع ${num(rows.length)} صنف`);
+      if(upTarget===cur)openList();
+    }
+  }catch(err){say('حصلت مشكلة: '+err.message)}
+};
+
+loadDir();
