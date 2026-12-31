@@ -91,6 +91,53 @@ window.onBio=async password=>{
 };
 $('bio').onclick=()=>Native.bioLogin();
 
+/* ---------- البقاء داخل التطبيق ---------- */
+// طالما التطبيق في الخلفية أقل من 5 دقايق يفتح على طول، وبعدها يطلب الباسورد أو البصمة
+const GRACE=5*60000;
+let rtoken='';
+const session_={get:()=>{try{return JSON.parse(store.get('session'))}catch(e){return null}},set:v=>store.set('session',v&&JSON.stringify(v))};
+const hiddenSince=()=>{const s=me&&session_.get();return s&&s.id===me.id?s.at:0};
+const keepSession=hiddenAt=>{if(me)session_.set({id:me.id,email:me.email,rt:rtoken,at:hiddenAt})};
+document.addEventListener('visibilitychange',()=>{
+  if(!me)return;
+  if(document.visibilityState==='hidden'){keepSession(hiddenSince()||Date.now());return}
+  const s=session_.get();
+  if(s&&s.at&&Date.now()-s.at>GRACE){asked=false;out.onclick()}else keepSession(0);
+});
+function restore(){
+  const s=session_.get(), u=s&&saved()[s.id];
+  if(!u||!s.at||Date.now()-s.at>GRACE){session_.set(null);return}
+  asked=true;rtoken=s.rt||'';session_.set({...s,at:0});
+  const user={id:s.id,n:u.n,r:u.r,l:u.l,offline:true,email:s.email};
+  pin.checked=!!store.get('pin');enter(user);openList();
+  if(rtoken)resume(user);
+}
+// فتح من جديد من غير باسورد: نجدد الدخول على Firebase ونتأكد إن الحساب لسه شغال
+async function resume(user){
+  try{
+    let r,j;
+    try{
+      r=await fetch('https://securetoken.googleapis.com/v1/token?key='+KEY,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',refresh_token:rtoken}),signal:AbortSignal.timeout?AbortSignal.timeout(12000):undefined});
+      j=await r.json();
+    }catch(e){const err=new Error('offline');err.offline=true;throw err}
+    if(!r.ok){const err=new Error('expired');err.expired=r.status===400;throw err}
+    if(me!==user)return;
+    token=j.id_token;rtoken=j.refresh_token;
+    const p=await getDoc('profiles/'+j.user_id);
+    if(me!==user)return;
+    if(!p)return kick(user.id,'الحساب ده اتلغى أو الباسورد اتغير');
+    const all_=saved();if(all_[p.id]){Object.assign(all_[p.id],{n:p.n,r:p.r,l:p.l,at:Date.now()});store.set('offline',JSON.stringify(all_))}
+    const changed=p.r!==user.r||String(p.l)!==String(user.l);
+    if(changed)sh.className='';
+    enter({...p,uid:j.user_id,email:user.email});
+    await refresh(changed);
+  }catch(e){
+    if(me!==user)return;
+    if(e.expired){out.onclick();er.textContent='ادخل بالباسورد من تاني'}
+    else who.textContent='👤 '+me.n+' (من غير نت)';
+  }
+}
+
 /* ---------- الدخول ---------- */
 let asked=false;
 // أول ما التطبيق يفتح نطلب البصمة على طول، مرة واحدة
@@ -117,13 +164,13 @@ async function loadDir(){
 }
 // الدخول من المحفوظ فوري، وبعدين بنتأكد من النت في الخلفية
 function enter(user){
-  me=user;store.set('pin',pin.checked?me.id:null);
+  me=user;store.set('pin',pin.checked?me.id:null);keepSession(hiddenSince());
   pw.value='';er.textContent='';who.textContent='👤 '+me.n;mg.hidden=me.offline||me.r<4;lg.hidden=true;
   const mine=myLists();if(!mine.includes(cur))cur=mine[0];tabs();
 }
 async function verify(email,password){
   const a=await signIn(email,secret(password));
-  token=a.idToken;
+  token=a.idToken;rtoken=a.refreshToken;
   let p=await getDoc('profiles/'+a.localId);
   if(email===OWNER){
     if(!p){p={id:'owner',n:'عمر سليمان',r:4,l:Object.keys(LS)};await setDoc('profiles/'+a.localId,p)}
@@ -163,7 +210,7 @@ async function login(email,byFinger){
   if(!email){er.textContent='مفيش مستخدمين لسه، المدير يدخل الأول';return}
   if(!clean(password)){er.textContent='اكتب الباسورد';return}
   if($('go').disabled)return;
-  $('go').disabled=true;er.textContent='جارٍ الدخول...';
+  $('go').disabled=true;er.textContent='جارٍ الدخول...';rtoken='';
   const chosen=email===OWNER?'owner':(dir.find(u=>u.e===email)||{}).id;
   try{
     const u=saved()[chosen];
@@ -193,7 +240,7 @@ $('go').onclick=()=>login(dir[us.value]&&dir[us.value].e);
 pw.onkeydown=e=>{if(e.key==='Enter')$('go').onclick()};
 owner.onclick=()=>login(OWNER);
 see.onchange=()=>pw.type=see.checked?'text':'password';
-out.onclick=()=>{clearTimeout(typing);shownList='';session++;token='';me=null;D=[];K=[];G=[];q.value='';sh.className='';bx.innerHTML='';l.innerHTML='';ad.hidden=true;lg.hidden=false;loadDir()};
+out.onclick=()=>{session_.set(null);rtoken='';clearTimeout(typing);shownList='';session++;token='';me=null;D=[];K=[];G=[];q.value='';sh.className='';bx.innerHTML='';l.innerHTML='';ad.hidden=true;lg.hidden=false;loadDir()};
 const update=()=>window.Native?Native.update():alert('التحديث بيشتغل من التطبيق بس');
 up.onclick=up2.onclick=update;
 
@@ -338,7 +385,7 @@ mg.onclick=async()=>{try{const d=await getDoc('private/users');dir=(d&&d.users)|
 // إنشاء أو تعديل مستخدم. تغيير باسورد شخص تاني = حساب جديد وإلغاء القديم
 async function saveUser(old,u,password){
   if(old&&old.id==='owner'){
-    if(password){const a=await call(AUTH+'update?key='+KEY,'POST',{idToken:token,password:secret(password),returnSecureToken:true},false);token=a.idToken;forget('owner');bioDrop('owner')}
+    if(password){const a=await call(AUTH+'update?key='+KEY,'POST',{idToken:token,password:secret(password),returnSecureToken:true},false);token=a.idToken;rtoken=a.refreshToken;keepSession(hiddenSince());forget('owner');bioDrop('owner')}
     return old;
   }
   let {uid,e}=old||{};
@@ -429,4 +476,5 @@ file.onchange=async()=>{
 };
 
 if(window.Native&&Native.version)$('ver').textContent='الإصدار '+Native.version();
+restore();
 loadDir();

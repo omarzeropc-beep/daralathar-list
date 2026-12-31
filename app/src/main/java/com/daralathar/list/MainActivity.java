@@ -153,7 +153,8 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         web.evaluateJavascript("onBack()", used -> {
-            if (!"true".equals(used)) finish();
+            // زرار الرجوع يصغّر التطبيق بدل ما يقفله، عشان يرجع على طول
+            if (!"true".equals(used)) moveTaskToBack(true);
         });
     }
 }
