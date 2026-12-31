@@ -12,7 +12,7 @@ const $=id=>document.getElementById(id);
 const {who,mg,up,up2,out,cb,cp,tb,q,cl,mic,n,l,lg,us,pin,pw,see,er,owner,ad,ab,sh,bx,file}=Object.fromEntries(
   'who mg up up2 out cb cp tb q cl mic n l lg us pin pw see er owner ad ab sh bx file'.split(' ').map(i=>[i,$(i)]));
 
-let token='', me=null, dir=[], cur='all', D=[], K=[], G=[], shown=0, all=false, session=0;
+let version, token='', me=null, dir=[], cur='all', D=[], K=[], G=[], shown=0, all=false, session=0;
 
 const clean=s=>String(s).replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632).replace(/[۰-۹]/g,c=>c.charCodeAt(0)-1776).replace(/[\s\u200e\u200f]/g,'').toLowerCase();
 // Firebase بيرفض أقل من 6 حروف، فالقصير بيتكمل
@@ -21,7 +21,7 @@ const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},s
 
 async function call(url,method,body,auth=true){
   let r,j;
-  const stop=new AbortController(), timer=setTimeout(()=>stop.abort(),method==='PATCH'?90000:15000);
+  const stop=new AbortController(), timer=setTimeout(()=>stop.abort(),method==='PATCH'?90000:12000);
   try{
     r=await fetch(url,{method,signal:stop.signal,headers:{'Content-Type':'application/json',...(auth&&token?{Authorization:'Bearer '+token}:{})},body:body&&JSON.stringify(body)});
     j=await r.json().catch(e=>{if(stop.signal.aborted)throw e;return {}});
@@ -67,13 +67,66 @@ async function offlineLogin(id,password){
 }
 
 /* ---------- الدخول ---------- */
+function showNames(){
+  const keep=(dir[us.value]||{}).id||store.get('pin');
+  us.innerHTML=dir.map((u,i)=>`<option value="${i}">${esc(u.n)}</option>`).join('');
+  const i=dir.findIndex(u=>u.id===keep);if(i>=0)us.value=i;
+  pin.checked=!!store.get('pin');owner.hidden=dir.length>0;
+}
 async function loadDir(){
   er.textContent='';
-  try{const d=await getDoc('public/users');dir=(d&&d.users)||[];store.set('names',JSON.stringify(dir.map(({id,n,e})=>({id,n,e}))))}
-  catch(e){try{dir=JSON.parse(store.get('names'))||[]}catch(x){dir=[]}if(!dir.length||!e.offline)er.textContent=e.message}
-  us.innerHTML=dir.map((u,i)=>`<option value="${i}">${esc(u.n)}</option>`).join('');
-  const i=dir.findIndex(u=>u.id===store.get('pin'));if(i>=0){us.value=i;pin.checked=true}
-  owner.hidden=dir.length>0;
+  try{dir=JSON.parse(store.get('names'))||[]}catch(e){dir=[]}
+  showNames();owner.hidden=true;
+  try{
+    const d=await getDoc('public/users'), fresh=((d&&d.users)||[]).map(({id,n,e})=>({id,n,e}));
+    if(me)return;
+    const keep=(dir[us.value]||{}).id;dir=fresh;store.set('names',JSON.stringify(dir));
+    us.innerHTML='';showNames();
+    const i=dir.findIndex(u=>u.id===keep);if(i>=0)us.value=i;
+  }catch(e){if(!me){showNames();if(!dir.length)er.textContent=e.message}}
+}
+// الدخول من المحفوظ فوري، وبعدين بنتأكد من النت في الخلفية
+function enter(user){
+  me=user;store.set('pin',pin.checked?me.id:null);
+  pw.value='';er.textContent='';who.textContent='👤 '+me.n;mg.hidden=me.offline||me.r<4;lg.hidden=true;
+  const mine=myLists();if(!mine.includes(cur))cur=mine[0];tabs();
+}
+async function verify(email,password){
+  const a=await signIn(email,secret(password));
+  token=a.idToken;
+  let p=await getDoc('profiles/'+a.localId);
+  if(email===OWNER){
+    if(!p){p={id:'owner',n:'عمر سليمان',r:4,l:Object.keys(LS)};await setDoc('profiles/'+a.localId,p)}
+    if(!dir.length){dir=[{id:'owner',n:p.n,e:OWNER,uid:a.localId,r:4,l:p.l}];await saveDir()}
+  }
+  return p&&{...p,uid:a.localId,email};
+}
+const wrongPassword=e=>/INVALID_LOGIN|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(e.message);
+function kick(id,message){forget(id);out.onclick();er.textContent=message}
+async function sync(user,email,password){
+  try{
+    const p=await verify(email,password);
+    if(me!==user)return;
+    if(!p)return kick(user.id,'الحساب ده اتلغى');
+    await remember(p,password);
+    if(me!==user)return;
+    const changed=p.r!==user.r||String(p.l)!==String(user.l);
+    if(changed)sh.className='';
+    enter(p);
+    await refresh(changed);
+  }catch(e){
+    if(me!==user)return;
+    if(wrongPassword(e))kick(user.id,'الباسورد اتغير، ادخل بالجديد');
+    else if(e.offline)who.textContent='👤 '+me.n+' (من غير نت)';
+  }
+}
+// بعد التأكد: لو القائمة اتغيرت على السيرفر نعرض الجديد
+async function refresh(changed){
+  const user=me, shownV=version;
+  const snap=await snapshot(cur,level()).catch(()=>null);
+  if(me!==user)return;
+  if(changed||(snap&&snap.v)!==shownV)await openList();
+  prefetch(myLists().filter(x=>x!==cur));
 }
 async function login(email){
   const password=pw.value;
@@ -83,32 +136,27 @@ async function login(email){
   $('go').disabled=true;er.textContent='جارٍ الدخول...';
   const chosen=email===OWNER?'owner':(dir.find(u=>u.e===email)||{}).id;
   try{
+    const u=saved()[chosen];
+    if(u&&Date.now()-u.at<=OFFLINE_DAYS*864e5&&await matches(chosen,password)){
+      const user={id:chosen,n:u.n,r:u.r,l:u.l,offline:true,email};
+      enter(user);await openList();
+      sync(user,email,password);
+      return;
+    }
     let p;
     try{
-      const a=await signIn(email,secret(password));token=a.idToken;
-      p=await getDoc('profiles/'+a.localId);
-      if(email===OWNER){
-        if(!p){p={id:'owner',n:'عمر سليمان',r:4,l:Object.keys(LS)};await setDoc('profiles/'+a.localId,p)}
-        if(!dir.length){dir=[{id:'owner',n:p.n,e:OWNER,uid:a.localId,r:4,l:p.l}];await saveDir()}
-      }
+      p=await verify(email,password);
       if(!p){forget(chosen);throw new Error('الحساب ده اتلغى')}
       await remember(p,password);
-      me={...p,uid:a.localId,email};
     }catch(e){
       if(!e.offline)throw e;
-      token='';p=await offlineLogin(chosen,password);
-      me={...p,email};
+      await offlineLogin(chosen,password);throw e;
     }
-    store.set('pin',pin.checked?p.id:null);
-    pw.value='';er.textContent='';who.textContent='👤 '+p.n+(me.offline?' (من غير نت)':'');mg.hidden=me.offline||p.r<4;lg.hidden=true;
-    const mine=myLists();cur=mine[0];tabs();await openList();
-    if(!me.offline)prefetch(mine.filter(x=>x!==cur));
+    enter(p);await openList();
+    prefetch(myLists().filter(x=>x!==cur));
   }catch(e){
     token='';me=null;
-    const wrong=/INVALID_LOGIN|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(e.message);
-    // الباسورد اتغير من التحكم: القديم ميفتحش تاني من غير نت
-    if(wrong&&await matches(chosen,password))forget(chosen);
-    er.textContent=wrong?'الباسورد غلط':/TOO_MANY/.test(e.message)?'محاولات كتير، استنى شوية':e.message;
+    er.textContent=wrongPassword(e)?'الباسورد غلط':/TOO_MANY/.test(e.message)?'محاولات كتير، استنى شوية':e.message;
   }finally{$('go').disabled=false}
 }
 $('go').onclick=()=>login(dir[us.value]&&dir[us.value].e);
@@ -149,7 +197,8 @@ async function openList(){
   try{
     const snap=await snapshot(list,level());
     if(s!==session)return;
-    if(!snap){n.textContent='';l.innerHTML=`<div class="card home"><h2>${LS[list]}</h2><p>القائمة لسه ما اتضافتش.</p></div>`;return}
+    if(!snap){version=snap&&snap.v;n.textContent='';l.innerHTML=`<div class="card home"><h2>${LS[list]}</h2><p>القائمة لسه ما اتضافتش.</p></div>`;return}
+    version=snap&&snap.v;
     const {base,whole,buy}=snap;
     D=base.map((b,i)=>{const r=Array(15).fill('');BASE.forEach((col,k)=>r[col]=b[k]);if(whole)r[3]=whole[i];if(buy)r[6]=buy[i];return r});
     K=D.map(r=>[norm(r[1]),norm([r[1],r[11],r[12],r[10],r[9],r[0]].join(' '))]);
