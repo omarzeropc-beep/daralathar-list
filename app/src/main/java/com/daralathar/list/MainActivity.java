@@ -26,12 +26,13 @@ public class MainActivity extends Activity {
     private static final int VOICE = 1, FILE = 2;
     private static final String HOME = "https://appassets.androidplatform.net/assets/index.html";
     private WebView web;
+    private FrameLayout root;
     private ValueCallback<Uri[]> picking;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         web = new WebView(this);
         root.addView(web);
         setContentView(root);
@@ -129,6 +130,16 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "";
             }
+        }
+
+        @JavascriptInterface
+        public void bars(String hex) {
+            runOnUiThread(() -> {
+                int color = android.graphics.Color.parseColor(hex);
+                root.setBackgroundColor(color);
+                getWindow().setStatusBarColor(color);
+                getWindow().setNavigationBarColor(color);
+            });
         }
 
         @JavascriptInterface

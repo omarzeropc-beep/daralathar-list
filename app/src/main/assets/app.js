@@ -316,33 +316,61 @@ function go(){
 const EYE='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
 let openAt=-1;
 function openCard(i){
-  openAt=i;const r=D[i];
+  openAt=i;const r=D[i], fresh=sh.className!=='on';
   const order=q.value||all?G.flat():[i], at=order.indexOf(i);
-  bx.innerHTML=`<div class="grab"></div><div class="hint">${at+1} من ${order.length} • اسحب لفوق للكتاب اللي بعده، ولتحت للإغلاق</div><h2>${esc(r[1])}</h2>${r[10]===''?'':`<div class="pub">🏛 ${esc(r[10])}</div>`}${line('المؤلف',r[11])}<div class="ps"><div>قطاعي<b>${val(r[5])}</b></div>${me.r>1?`<div class="w">جملة<b>${val(r[3])}</b></div>`:''}${me.r>2?`<button class="buy" aria-pressed="false" data-v="${val(r[6])}"><span>شراء ${EYE}</span><b>•••</b></button>`:''}</div><div class="tb">${[0,4,2,7,8,9,12,13,14].map(j=>`<div class="f">${HEAD[j]}<b>${val(r[j])}</b></div>`).join('')}</div><button class="x">إغلاق</button>`;
+  bx.innerHTML=`<div class="grab"></div><div class="hint">${at+1} من ${order.length} • اسحب لفوق للكتاب اللي بعده، ولتحت للإغلاق</div><h2>${esc(r[1])}</h2>${r[10]===''?'':`<div class="pub">🏛 ${esc(r[10])}</div>`}${line('المؤلف',r[11])}<div class="ps"><div>قطاعي<b>${val(r[5])}</b></div>${me.r>1?`<div class="w">جملة<b>${val(r[3])}</b></div>`:''}${me.r>2?`<button class="buy" aria-pressed="false" data-v="${val(r[6])}"><span>شراء ${EYE}</span><b>•••</b></button>`:''}</div><div class="tb">${[0,4,2,7,8,9,12,13,14].filter(j=>r[j]!=='').map(j=>`<div class="f">${HEAD[j]}<b>${val(r[j])}</b></div>`).join('')}</div><button class="x">إغلاق</button>`;
   sh.className='on';bx.scrollTop=0;
+  if(fresh)arrive('100%',280);
 }
-// السحب بيشتغل بس لما البطاقة تكون في أولها (للإغلاق) أو في آخرها (للي بعده)، عشان التمرير يفضل شغال
-let drag=null;
-bx.addEventListener('touchstart',e=>{drag=e.touches.length===1?{y:e.touches[0].clientY,x:e.touches[0].clientX,dy:0,top:bx.scrollTop<=0,end:bx.scrollTop+bx.clientHeight>=bx.scrollHeight-2}:null},{passive:true});
+// البطاقة بتتحرك مع الصباع: لتحت تقفل، ولفوق الكتاب اللي بعده
+let drag=null, moving=false;
+const slide=(y,ms,fade)=>{bx.style.transition=ms?`transform ${ms}ms cubic-bezier(.22,.8,.3,1),opacity ${ms}ms`:'none';bx.style.transform=y?`translate3d(0,${y},0)`:'';bx.style.opacity=fade?'0':''};
+const wait=ms=>new Promise(ok=>setTimeout(ok,ms));
+// من مكان معين لمكانها الطبيعي بحركة ناعمة
+function arrive(from,ms){slide(from,0);void bx.offsetHeight;slide('',ms)}
+bx.addEventListener('touchstart',e=>{const p=e.touches[0];drag=e.touches.length===1&&!moving?{y:p.clientY,x:p.clientX,from:null,d:0,trail:[[e.timeStamp,p.clientY]]}:null},{passive:true});
 bx.addEventListener('touchmove',e=>{
   if(!drag)return;
-  const dy=e.touches[0].clientY-drag.y, dx=e.touches[0].clientX-drag.x;
-  if((dy>0&&drag.top||dy<0&&drag.end)&&Math.abs(dy)>Math.abs(dx)){drag.dy=dy;e.preventDefault();bx.style.transform=`translateY(${dy}px)`}
-  else{drag.dy=0;bx.style.transform=''}
+  const p=e.touches[0], dy=p.clientY-drag.y;
+  drag.trail.push([e.timeStamp,p.clientY]);if(drag.trail.length>5)drag.trail.shift();
+  if(drag.from===null){
+    if(Math.abs(dy)<4||Math.abs(p.clientX-drag.x)>Math.abs(dy))return;
+    const top=bx.scrollTop<=0, end=bx.scrollTop+bx.clientHeight>=bx.scrollHeight-2;
+    if(!(dy>0&&top||dy<0&&end))return;
+    drag.from=p.clientY-Math.sign(dy)*4;
+  }
+  drag.d=p.clientY-drag.from;if(e.cancelable)e.preventDefault();slide(drag.d+'px',0);
 },{passive:false});
-function release(cancelled){
-  if(!drag)return;const dy=cancelled?0:drag.dy;drag=null;bx.style.transform='';
-  if(dy>90){sh.className='';return}
-  if(dy<-90)nextCard();
+async function release(e){
+  if(!drag)return;const {d,trail}=drag, engaged=drag.from!==null;drag=null;
+  if(!engaged)return;
+  const [t0,y0]=trail[0], speed=(trail[trail.length-1][1]-y0)/Math.max(1,e.timeStamp-t0);
+  const cancelled=e.type==='touchcancel';
+  if(!cancelled&&(d>110||d>25&&speed>.45)){moving=true;slide('100%',200);await wait(200);sh.className='';slide('',0);moving=false}
+  else if(!cancelled&&(d<-80||d<-20&&speed<-.45))nextCard();
+  else slide('',220);
 }
-bx.addEventListener('touchend',()=>release(false));
-bx.addEventListener('touchcancel',()=>release(true));
-function nextCard(){
+bx.addEventListener('touchend',release);
+bx.addEventListener('touchcancel',release);
+async function nextCard(){
   const order=q.value||all?G.flat():[], next=order[order.indexOf(openAt)+1];
-  if(next===undefined){const h=bx.querySelector('.hint');if(h)h.textContent='ده آخر كتاب في النتايج';return}
-  openCard(next);
-  bx.style.animation='none';void bx.offsetWidth;bx.style.animation='';
+  if(next===undefined){const h=bx.querySelector('.hint');if(h)h.textContent='ده آخر كتاب في النتايج';slide('',260);return}
+  moving=true;slide('-45%',140,true);await wait(140);
+  openCard(next);arrive('35%',260);moving=false;
 }
+
+/* ---------- الألوان ---------- */
+const THEMES=[['green','#0A4A33','أخضر دار الآثار'],['navy','#14315c','كحلي'],['wine','#5c1a2e','عنابي'],['night','#0c1a17','ليلي']];
+function setTheme(name){
+  const t=THEMES.find(x=>x[0]===name)||THEMES[0];
+  document.documentElement.dataset.theme=t[0];store.set('theme',t[0]);
+  $('dots').innerHTML=THEMES.map(([k,c,label])=>`<button style="background:${c}" data-t="${k}" class="${k===t[0]?'on':''}" aria-label="${label}"></button>`).join('');
+  if(window.Native&&Native.bars)Native.bars(t[1]);
+}
+$('dots').onclick=e=>{const b=e.target.closest('[data-t]');if(b)setTheme(b.dataset.t)};
+$('thm').onclick=()=>setTheme(THEMES[(THEMES.findIndex(x=>x[0]===document.documentElement.dataset.theme)+1)%THEMES.length][0]);
+setTheme(store.get('theme'));
+
 const setQ=v=>{clearTimeout(typing);q.value=v;all=false;go()};
 let typing;
 q.oninput=()=>{all=false;cl.style.display=q.value?'block':'none';clearTimeout(typing);typing=setTimeout(go,220)};

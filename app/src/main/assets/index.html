@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>قائمة دار الآثار</title><link rel="stylesheet" href="style.css"></head>
 <body>
 <header><div class="w">
-  <div class="bar"><span id="who"></span><span><button id="mg" hidden>التحكم</button><button id="up">تحديث التطبيق</button><button id="out">خروج</button></span></div>
+  <div class="bar"><span id="who"></span><span><button id="mg" hidden>التحكم</button><button id="thm" aria-label="تغيير الألوان">🎨</button><button id="up">تحديث التطبيق</button><button id="out">خروج</button></span></div>
   <div class="brand"><img alt="دار الآثار" src="logo.png"></div>
   <div class="pills"><span>دار الآثار للنشر والتوزيع</span><span id="cb"></span><span id="cp"></span></div>
   <h1>قائمة دار الآثار 2027</h1>
@@ -13,19 +13,23 @@
   <button id="mic" aria-label="بحث بالصوت"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
 </div></header>
 <main><div id="n"></div><div id="l"></div></main>
-<div id="lg"><div class="box">
-  <div class="logo"><img alt="دار الآثار" src="logo.png"></div>
-  <label for="us">اسم المستخدم</label><select id="us"></select>
-  <label class="chk"><input type="checkbox" id="pin"> 📌 ثبّت اسمي</label>
-  <label for="pw">الباسورد</label><input class="fi" id="pw" type="password" dir="ltr" autocomplete="off" autocapitalize="off">
-  <label class="chk"><input type="checkbox" id="see"> 👁 اظهر الباسورد</label>
-  <label class="chk" id="bioRow" hidden><input type="checkbox" id="bioOn"> 👆 ادخل بالبصمة المرات الجاية</label>
-  <div id="er"></div><button class="gold" id="go">دخول</button>
-  <button class="ghost" id="bio" hidden>👆 دخول بالبصمة</button>
-  <button class="ghost" id="owner">دخول المدير لأول مرة</button>
-  <button class="ghost" id="up2">تحديث التطبيق</button>
-  <div class="credit">تطوير التطبيق <b dir="ltr">Omar Hussein</b><span id="ver"></span></div>
-</div></div>
+<div id="lg">
+  <div class="hero"><img alt="دار الآثار" src="logo.png"><h2>قائمة دار الآثار</h2><p>أهلًا بك، ادخل للبحث في القائمة</p>
+    <svg class="wave" viewBox="0 0 400 46" preserveAspectRatio="none"><path d="M0 46V20C70 -4 140 -2 205 16S330 40 400 10V46Z"/></svg></div>
+  <div class="form">
+    <label class="field"><i>👤</i><select id="us" aria-label="اسم المستخدم"></select></label>
+    <label class="field"><i>🔒</i><input id="pw" type="password" dir="ltr" autocomplete="off" autocapitalize="off" placeholder="الباسورد" aria-label="الباسورد"><span class="eye"><input type="checkbox" id="see" aria-label="اظهر الباسورد"><span>👁</span></span></label>
+    <label class="sw"><span>📌 ثبّت اسمي</span><input type="checkbox" id="pin"></label>
+    <label class="sw" id="bioRow" hidden><span>👆 ادخل بالبصمة المرات الجاية</span><input type="checkbox" id="bioOn"></label>
+    <div id="er"></div>
+    <button class="enter" id="go">دخول</button>
+    <button class="finger" id="bio" hidden></button>
+    <button class="link" id="owner">دخول المدير لأول مرة</button>
+    <button class="link" id="up2">تحديث التطبيق</button>
+    <div class="dots" id="dots"></div>
+    <div class="credit">تطوير التطبيق <b dir="ltr">Omar Hussein</b><span id="ver"></span></div>
+  </div>
+</div>
 <div id="ad" hidden><div class="box" id="ab"></div></div>
 <div id="sh"><div id="bx"></div></div>
 <input type="file" id="file" hidden>
