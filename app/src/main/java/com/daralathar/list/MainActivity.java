@@ -96,6 +96,33 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean bioAvailable() {
+            return Bio.available(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String bioUser() {
+            return Bio.user(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void bioClear() {
+            Bio.clear(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void bioSave(String id, String password) {
+            runOnUiThread(() -> Bio.save(MainActivity.this, id, password,
+                saved -> web.evaluateJavascript("onBioSaved(" + (saved != null) + ")", null)));
+        }
+
+        @JavascriptInterface
+        public void bioLogin() {
+            runOnUiThread(() -> Bio.open(MainActivity.this, password -> web.evaluateJavascript(
+                "onBio(" + (password == null ? "null" : JSONObject.quote(password)) + ")", null)));
+        }
+
+        @JavascriptInterface
         public void update() {
             runOnUiThread(() -> Updater.check(MainActivity.this, true));
         }

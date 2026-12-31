@@ -66,7 +66,35 @@ async function offlineLogin(id,password){
   return {id,n:u.n,r:u.r,l:u.l,offline:true};
 }
 
+/* ---------- البصمة ---------- */
+const bioReady=()=>!!(window.Native&&Native.bioAvailable&&Native.bioAvailable());
+const bioIndex=()=>bioReady()?dir.findIndex(u=>u.id===Native.bioUser()):-1;
+function bioUI(){
+  const ok=bioReady(), i=bioIndex();
+  $('bio').hidden=i<0;if(i>=0)$('bio').textContent='👆 دخول بالبصمة: '+dir[i].n;
+  $('bioRow').hidden=!ok;$('bioOn').checked=ok&&store.get('bioOff')!=='1';
+}
+const bioDrop=id=>{if(window.Native&&Native.bioClear&&Native.bioUser()===id)Native.bioClear()};
+function bioOffer(id,password){
+  if(!bioReady())return;
+  if(!$('bioOn').checked){store.set('bioOff','1');return}
+  store.set('bioOff',null);
+  if(Native.bioUser()!==id)Native.bioSave(id,password);
+}
+window.onBioSaved=ok=>{if(!ok)store.set('bioOff','1')};
+window.onBio=async password=>{
+  const i=bioIndex();
+  if(password===null||i<0||me){if(!me)bioUI();return}
+  const id=dir[i].id;us.value=i;pw.value=password;
+  await login(dir[i].e,true);
+  if(!me&&er.textContent==='الباسورد غلط'){bioDrop(id);bioUI();er.textContent='الباسورد اتغير، اكتب الجديد'}
+};
+$('bio').onclick=()=>Native.bioLogin();
+
 /* ---------- الدخول ---------- */
+let asked=false;
+// أول ما التطبيق يفتح نطلب البصمة على طول، مرة واحدة
+function autoBio(){if(!asked&&!me&&bioIndex()>=0){asked=true;Native.bioLogin()}}
 function showNames(){
   const keep=(dir[us.value]||{}).id||store.get('pin');
   us.innerHTML=dir.map((u,i)=>`<option value="${i}">${esc(u.n)}</option>`).join('');
@@ -76,13 +104,15 @@ function showNames(){
 async function loadDir(){
   er.textContent='';
   try{dir=JSON.parse(store.get('names'))||[]}catch(e){dir=[]}
-  showNames();owner.hidden=true;
+  showNames();owner.hidden=true;bioUI();
+  autoBio();
   try{
     const d=await getDoc('public/users'), fresh=((d&&d.users)||[]).map(({id,n,e})=>({id,n,e}));
     if(me)return;
     const keep=(dir[us.value]||{}).id;dir=fresh;store.set('names',JSON.stringify(dir));
     us.innerHTML='';showNames();
     const i=dir.findIndex(u=>u.id===keep);if(i>=0)us.value=i;
+    bioUI();autoBio();
   }catch(e){if(!me){showNames();if(!dir.length)er.textContent=e.message}}
 }
 // الدخول من المحفوظ فوري، وبعدين بنتأكد من النت في الخلفية
@@ -102,7 +132,7 @@ async function verify(email,password){
   return p&&{...p,uid:a.localId,email};
 }
 const wrongPassword=e=>/INVALID_LOGIN|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(e.message);
-function kick(id,message){forget(id);out.onclick();er.textContent=message}
+function kick(id,message){forget(id);bioDrop(id);out.onclick();er.textContent=message}
 async function sync(user,email,password){
   try{
     const p=await verify(email,password);
@@ -128,7 +158,7 @@ async function refresh(changed){
   if(changed||(snap&&snap.v)!==shownV)await openList();
   prefetch(myLists().filter(x=>x!==cur));
 }
-async function login(email){
+async function login(email,byFinger){
   const password=pw.value;
   if(!email){er.textContent='مفيش مستخدمين لسه، المدير يدخل الأول';return}
   if(!clean(password)){er.textContent='اكتب الباسورد';return}
@@ -139,20 +169,20 @@ async function login(email){
     const u=saved()[chosen];
     if(u&&Date.now()-u.at<=OFFLINE_DAYS*864e5&&await matches(chosen,password)){
       const user={id:chosen,n:u.n,r:u.r,l:u.l,offline:true,email};
-      enter(user);await openList();
+      enter(user);if(!byFinger)bioOffer(user.id,password);await openList();
       sync(user,email,password);
       return;
     }
     let p;
     try{
       p=await verify(email,password);
-      if(!p){forget(chosen);throw new Error('الحساب ده اتلغى')}
+      if(!p){forget(chosen);bioDrop(chosen);throw new Error('الحساب ده اتلغى')}
       await remember(p,password);
     }catch(e){
       if(!e.offline)throw e;
       await offlineLogin(chosen,password);throw e;
     }
-    enter(p);await openList();
+    enter(p);if(!byFinger)bioOffer(p.id,password);await openList();
     prefetch(myLists().filter(x=>x!==cur));
   }catch(e){
     token='';me=null;
@@ -249,7 +279,8 @@ window.onBack=()=>{if(sh.className){sh.className='';return true}if(!ad.hidden){a
 /* ---------- التحكم ---------- */
 const saveDir=async()=>{
   await setDoc('private/users',{users:dir.map(({id,n,e,uid,r,l})=>({id,n,e,uid,r,l}))});
-  await setDoc('public/users',{users:dir.map(({id,n,e})=>({id,n,e}))});
+  const names=dir.map(({id,n,e})=>({id,n,e}));
+  await setDoc('public/users',{users:names});store.set('names',JSON.stringify(names));
 };
 const row=u=>{const boss=u.id==='owner';return `<div class="u" data-id="${esc(u.id||'')}"><input class="fi" data-k="n" value="${esc(u.n)}" placeholder="الاسم" ${boss?'readonly':''}>
 <label>🔑 تغيير الباسورد<input class="fi" data-k="p" dir="ltr" autocomplete="off" autocapitalize="off" placeholder="اكتب الباسورد الجديد"></label>
@@ -271,7 +302,7 @@ mg.onclick=async()=>{try{const d=await getDoc('private/users');dir=(d&&d.users)|
 // إنشاء أو تعديل مستخدم. تغيير باسورد شخص تاني = حساب جديد وإلغاء القديم
 async function saveUser(old,u,password){
   if(old&&old.id==='owner'){
-    if(password){const a=await call(AUTH+'update?key='+KEY,'POST',{idToken:token,password:secret(password),returnSecureToken:true},false);token=a.idToken}
+    if(password){const a=await call(AUTH+'update?key='+KEY,'POST',{idToken:token,password:secret(password),returnSecureToken:true},false);token=a.idToken;forget('owner');bioDrop('owner')}
     return old;
   }
   let {uid,e}=old||{};
