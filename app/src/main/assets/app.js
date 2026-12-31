@@ -392,4 +392,5 @@ file.onchange=async()=>{
   }catch(err){say('حصلت مشكلة: '+err.message)}
 };
 
+if(window.Native&&Native.version)$('ver').textContent='الإصدار '+Native.version();
 loadDir();
