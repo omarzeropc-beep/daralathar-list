@@ -20,10 +20,13 @@ const secret=p=>{const c=clean(p);return c.length<6?c+'#daralathar':c};
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
 
 async function call(url,method,body,auth=true){
-  let r;
-  try{r=await fetch(url,{method,headers:{'Content-Type':'application/json',...(auth&&token?{Authorization:'Bearer '+token}:{})},body:body&&JSON.stringify(body)})}
-  catch(e){throw new Error('مفيش اتصال بالإنترنت')}
-  const j=await r.json().catch(()=>({}));
+  let r,j;
+  const stop=new AbortController(), timer=setTimeout(()=>stop.abort(),method==='PATCH'?90000:15000);
+  try{
+    r=await fetch(url,{method,signal:stop.signal,headers:{'Content-Type':'application/json',...(auth&&token?{Authorization:'Bearer '+token}:{})},body:body&&JSON.stringify(body)});
+    j=await r.json().catch(e=>{if(stop.signal.aborted)throw e;return {}});
+  }catch(e){const err=new Error('مفيش اتصال بالإنترنت');err.offline=true;throw err}
+  finally{clearTimeout(timer)}
   if(!r.ok){const err=new Error((j.error&&j.error.message)||('خطأ '+r.status));err.status=r.status;throw err}
   return j;
 }
@@ -39,10 +42,35 @@ const signIn=(email,password)=>call(AUTH+'signInWithPassword?key='+KEY,'POST',{e
 const signUp=(email,password)=>call(AUTH+'signUp?key='+KEY,'POST',{email,password,returnSecureToken:true},false);
 const newEmail=()=>'u'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)+'@daralathar.list';
 
+/* ---------- الدخول من غير نت ---------- */
+// بعد أول دخول بالنت بنحفظ على الموبايل بصمة للباسورد (مش الباسورد نفسه) وصلاحية صاحبه
+const OFFLINE_DAYS=30;
+const saved=()=>{try{return JSON.parse(store.get('offline'))||{}}catch(e){return {}}};
+const forget=id=>{const s=saved();delete s[id];store.set('offline',JSON.stringify(s))};
+async function print(password,salt){
+  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(clean(password)),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode(salt),iterations:150000},k,256);
+  return btoa(String.fromCharCode(...new Uint8Array(bits)));
+}
+async function remember(p,password){
+  const s=saved(), salt=String(Math.random()).slice(2)+Date.now();
+  s[p.id]={n:p.n,r:p.r,l:p.l,salt,h:await print(password,salt),at:Date.now()};
+  store.set('offline',JSON.stringify(s));
+}
+const matches=async(id,password)=>{const u=saved()[id];return !!u&&u.h===await print(password,u.salt)};
+async function offlineLogin(id,password){
+  const u=saved()[id];
+  if(!u)throw new Error('أول دخول ليك على الموبايل ده لازم يكون بالنت');
+  if(Date.now()-u.at>OFFLINE_DAYS*864e5)throw new Error('بقالك '+OFFLINE_DAYS+' يوم من غير نت، ادخل مرة والنت شغال');
+  if(!await matches(id,password))throw new Error('الباسورد غلط');
+  return {id,n:u.n,r:u.r,l:u.l,offline:true};
+}
+
 /* ---------- الدخول ---------- */
 async function loadDir(){
   er.textContent='';
-  try{const d=await getDoc('public/users');dir=(d&&d.users)||[]}catch(e){er.textContent=e.message;dir=[]}
+  try{const d=await getDoc('public/users');dir=(d&&d.users)||[];store.set('names',JSON.stringify(dir.map(({id,n,e})=>({id,n,e}))))}
+  catch(e){try{dir=JSON.parse(store.get('names'))||[]}catch(x){dir=[]}if(!dir.length||!e.offline)er.textContent=e.message}
   us.innerHTML=dir.map((u,i)=>`<option value="${i}">${esc(u.n)}</option>`).join('');
   const i=dir.findIndex(u=>u.id===store.get('pin'));if(i>=0){us.value=i;pin.checked=true}
   owner.hidden=dir.length>0;
@@ -51,23 +79,37 @@ async function login(email){
   const password=pw.value;
   if(!email){er.textContent='مفيش مستخدمين لسه، المدير يدخل الأول';return}
   if(!clean(password)){er.textContent='اكتب الباسورد';return}
-  er.textContent='جارٍ الدخول...';
+  if($('go').disabled)return;
+  $('go').disabled=true;er.textContent='جارٍ الدخول...';
+  const chosen=email===OWNER?'owner':(dir.find(u=>u.e===email)||{}).id;
   try{
-    const a=await signIn(email,secret(password));token=a.idToken;
-    let p=await getDoc('profiles/'+a.localId);
-    if(email===OWNER){
-      if(!p){p={id:'owner',n:'عمر سليمان',r:4,l:Object.keys(LS)};await setDoc('profiles/'+a.localId,p)}
-      if(!dir.length){dir=[{id:'owner',n:p.n,e:OWNER,uid:a.localId,r:4,l:p.l}];await saveDir()}
+    let p;
+    try{
+      const a=await signIn(email,secret(password));token=a.idToken;
+      p=await getDoc('profiles/'+a.localId);
+      if(email===OWNER){
+        if(!p){p={id:'owner',n:'عمر سليمان',r:4,l:Object.keys(LS)};await setDoc('profiles/'+a.localId,p)}
+        if(!dir.length){dir=[{id:'owner',n:p.n,e:OWNER,uid:a.localId,r:4,l:p.l}];await saveDir()}
+      }
+      if(!p){forget(chosen);throw new Error('الحساب ده اتلغى')}
+      await remember(p,password);
+      me={...p,uid:a.localId,email};
+    }catch(e){
+      if(!e.offline)throw e;
+      token='';p=await offlineLogin(chosen,password);
+      me={...p,email};
     }
-    if(!p)throw new Error('الحساب ده اتلغى');
-    me={...p,uid:a.localId,email};
     store.set('pin',pin.checked?p.id:null);
-    pw.value='';er.textContent='';who.textContent='👤 '+p.n;mg.hidden=p.r<4;lg.hidden=true;
+    pw.value='';er.textContent='';who.textContent='👤 '+p.n+(me.offline?' (من غير نت)':'');mg.hidden=me.offline||p.r<4;lg.hidden=true;
     const mine=myLists();cur=mine[0];tabs();await openList();
+    if(!me.offline)prefetch(mine.filter(x=>x!==cur));
   }catch(e){
     token='';me=null;
-    er.textContent=/INVALID_LOGIN|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(e.message)?'الباسورد غلط':/TOO_MANY/.test(e.message)?'محاولات كتير، استنى شوية':e.message;
-  }
+    const wrong=/INVALID_LOGIN|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(e.message);
+    // الباسورد اتغير من التحكم: القديم ميفتحش تاني من غير نت
+    if(wrong&&await matches(chosen,password))forget(chosen);
+    er.textContent=wrong?'الباسورد غلط':/TOO_MANY/.test(e.message)?'محاولات كتير، استنى شوية':e.message;
+  }finally{$('go').disabled=false}
 }
 $('go').onclick=()=>login(dir[us.value]&&dir[us.value].e);
 pw.onkeydown=e=>{if(e.key==='Enter')$('go').onclick()};
@@ -85,22 +127,30 @@ tb.onclick=e=>{const b=e.target.closest('[data-l]');if(b){cur=b.dataset.l;q.valu
 // كاش على الموبايل عشان القائمة ما تتنزلش كل مرة. كل صلاحية بتقرأ الأجزاء المسموحة بس
 const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('list',1);r.onupgradeneeded=()=>r.result.createObjectStore('c');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 async function cache(key,val){try{const db=await idb();return await new Promise(ok=>{const s=db.transaction('c',val===undefined?'readonly':'readwrite').objectStore('c');const r=val===undefined?s.get(key):s.put(val,key);r.onsuccess=()=>ok(r.result);r.onerror=()=>ok()})}catch(e){}}
-async function part(list,name,meta){
-  const key=list+'/'+name, hit=await cache(key);
-  if(hit&&hit.v===meta.v)return hit.rows;
-  const chunks=await Promise.all(Array.from({length:meta.chunks},(_,i)=>getDoc(`lists/${list}/${name}/${i}`)));
-  const rows=chunks.flatMap(c=>JSON.parse(c.d));
-  await cache(key,{v:meta.v,rows});return rows;
+// نسخة محفوظة لكل مستوى أسعار، عشان اللي يشوف القطاعي ميتحمّلش له غيره
+async function snapshot(list,level){
+  const key=list+'@'+level, hit=await cache(key);
+  if(me&&me.offline){if(hit)return hit;const e=new Error('القائمة دي لسه متنزلتش على الموبايل، افتحها مرة والنت شغال');throw e}
+  let meta;
+  try{meta=await getDoc(`lists/${list}/meta/info`)}catch(e){if(e.offline&&hit)return hit;throw e}
+  if(!meta){await cache(key,null);return null}
+  if(hit&&hit.v===meta.v)return hit;
+  const part=async name=>(await Promise.all(Array.from({length:meta.chunks},(_,i)=>getDoc(`lists/${list}/${name}/${i}`)))).flatMap(c=>JSON.parse(c.d));
+  try{
+    const [base,whole,buy]=await Promise.all([part('base'),level>1?part('whole'):null,level>2?part('buy'):null]);
+    const snap={v:meta.v,base,whole,buy};await cache(key,snap);return snap;
+  }catch(e){if(e.offline&&hit)return hit;throw e}
 }
+const level=()=>Math.min(me.r,3);
+async function prefetch(lists){for(const x of lists){if(!me)return;await snapshot(x,level()).catch(()=>{})}}
 async function openList(){
   const s=++session, list=cur;
   D=[];K=[];cb.textContent=cp.textContent='';l.innerHTML='';n.textContent='جارٍ تحميل القائمة...';
   try{
-    const meta=await getDoc(`lists/${list}/meta/info`);
+    const snap=await snapshot(list,level());
     if(s!==session)return;
-    if(!meta){n.textContent='';l.innerHTML=`<div class="card home"><h2>${LS[list]}</h2><p>القائمة لسه ما اتضافتش.</p></div>`;return}
-    const [base,whole,buy]=await Promise.all([part(list,'base',meta),me.r>1?part(list,'whole',meta):null,me.r>2?part(list,'buy',meta):null]);
-    if(s!==session)return;
+    if(!snap){n.textContent='';l.innerHTML=`<div class="card home"><h2>${LS[list]}</h2><p>القائمة لسه ما اتضافتش.</p></div>`;return}
+    const {base,whole,buy}=snap;
     D=base.map((b,i)=>{const r=Array(15).fill('');BASE.forEach((col,k)=>r[col]=b[k]);if(whole)r[3]=whole[i];if(buy)r[6]=buy[i];return r});
     K=D.map(r=>[norm(r[1]),norm([r[1],r[11],r[12],r[10],r[9],r[0]].join(' '))]);
     cb.textContent=num(D.length)+' كتاب';cp.textContent=num(new Set(D.map(r=>r[10]).filter(Boolean)).size)+' ناشر';
