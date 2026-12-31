@@ -299,7 +299,7 @@ const val=x=>x===''||x===undefined?'—':esc(x), num=x=>x.toLocaleString('en');
 const base=s=>String(s).replace(/\s+-\s+دار.*$/,'');
 const line=(k,v)=>v===''?'':`<div><i>${k}:</i> ${esc(v)}</div>`;
 const shelf=r=>[r[7],r[8]].filter(x=>x!=='').map(esc).join(' • ');
-const ed=(i,k)=>{const r=D[i],who=line('المؤلف',r[11])+line('المحقق',r[12]);return `<div class="ed" data-i="${i}">${k||r[10]!==''?`<div class="top">${k?`<span class="no">${k}</span>`:''}${r[10]===''?'':`<div class="pub">🏛 ${esc(r[10])}</div>`}</div>`:''}${who?`<div class="who">${who}</div>`:''}<div class="meta">${shelf(r)?`<div class="rack">📍 الرف <b>${shelf(r)}</b></div>`:''}<div class="code">كود <b>${esc(r[0])}</b></div></div>${r[9]===''?'':`<div class="cat">التصنيف: ${esc(r[9])}</div>`}<div class="pr"><span>سعر القطاعي</span><b>${val(r[5])}<small>جنيه</small></b></div></div>`};
+const ed=(i,k)=>{const r=D[i],who=line('المؤلف',r[11])+line('المحقق',r[12]),p=val(r[5]);return `<div class="ed" data-i="${i}"><div class="inf">${k||r[10]!==''?`<div class="top">${k?`<span class="no">${k}</span>`:''}${r[10]===''?'':`<div class="pub">🏛 ${esc(r[10])}</div>`}</div>`:''}${who?`<div class="who">${who}</div>`:''}<div class="meta">${shelf(r)?`<div class="rack">📍 الرف <b>${shelf(r)}</b></div>`:''}<div class="code">كود <b>${esc(r[0])}</b></div></div>${r[9]===''?'':`<div class="cat">التصنيف: ${esc(r[9])}</div>`}</div><div class="pr${p.length>4?' long':''}"><span>قطاعي</span><b>${p}</b><small>جنيه</small></div></div>`};
 function more(){
   const p=G.slice(shown,shown+30);shown+=p.length;const old=$('mr');if(old)old.remove();
   l.insertAdjacentHTML('beforeend',p.map(g=>`<article class="card"><div class="th"><h3>${esc(base(D[g[0]][1]))}</h3>${g.length>1?`<span class="badge">${g.length===2?'إصداران':g.length+(g.length<11?' إصدارات':' إصدار')}</span>`:''}</div>${g.map((i,k)=>ed(i,g.length>1?k+1:0)).join('')}</article>`).join('')+(shown<G.length?'<button class="gold" id="mr">عرض المزيد</button>':''));
@@ -360,7 +360,7 @@ async function nextCard(){
 }
 
 /* ---------- الألوان ---------- */
-const THEMES=[['green','#0A4A33','أخضر دار الآثار'],['navy','#14315c','كحلي'],['wine','#5c1a2e','عنابي'],['night','#0c1a17','ليلي']];
+const THEMES=[['green','#0A4A33','أخضر دار الآثار'],['navy','#14315c','كحلي'],['wine','#5c1a2e','عنابي'],['night','#0c1a17','ليلي'],['teal','#0f5560','فيروزي'],['blue','#0b4f8a','أزرق'],['purple','#43276b','بنفسجي'],['rose','#86204f','وردي غامق'],['brown','#553620','بني'],['black','#161616','أسود وذهبي']];
 function setTheme(name){
   const t=THEMES.find(x=>x[0]===name)||THEMES[0];
   document.documentElement.dataset.theme=t[0];store.set('theme',t[0]);
@@ -368,7 +368,12 @@ function setTheme(name){
   if(window.Native&&Native.bars)Native.bars(t[1]);
 }
 $('dots').onclick=e=>{const b=e.target.closest('[data-t]');if(b)setTheme(b.dataset.t)};
-$('thm').onclick=()=>setTheme(THEMES[(THEMES.findIndex(x=>x[0]===document.documentElement.dataset.theme)+1)%THEMES.length][0]);
+$('thm').onclick=()=>{
+  const d=document.createElement('div');d.id='pal';
+  const draw=()=>d.innerHTML=`<div><h3>اختار لون التطبيق</h3><div class="sws">${THEMES.map(([k,c,n])=>`<button data-t="${k}" class="${k===document.documentElement.dataset.theme?'on':''}"><i style="background:${c}"></i>${n}</button>`).join('')}</div><button class="gold">تم</button></div>`;
+  d.onclick=e=>{const b=e.target.closest('[data-t]');if(b){setTheme(b.dataset.t);draw()}else if(e.target===d||e.target.closest('.gold'))d.remove()};
+  draw();document.body.appendChild(d);
+};
 setTheme(store.get('theme'));
 
 const setQ=v=>{clearTimeout(typing);q.value=v;all=false;go()};
