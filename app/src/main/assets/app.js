@@ -193,7 +193,7 @@ $('go').onclick=()=>login(dir[us.value]&&dir[us.value].e);
 pw.onkeydown=e=>{if(e.key==='Enter')$('go').onclick()};
 owner.onclick=()=>login(OWNER);
 see.onchange=()=>pw.type=see.checked?'text':'password';
-out.onclick=()=>{session++;token='';me=null;D=[];K=[];G=[];q.value='';sh.className='';bx.innerHTML='';l.innerHTML='';ad.hidden=true;lg.hidden=false;loadDir()};
+out.onclick=()=>{clearTimeout(typing);shownList='';session++;token='';me=null;D=[];K=[];G=[];q.value='';sh.className='';bx.innerHTML='';l.innerHTML='';ad.hidden=true;lg.hidden=false;loadDir()};
 const update=()=>window.Native?Native.update():alert('التحديث بيشتغل من التطبيق بس');
 up.onclick=up2.onclick=update;
 
@@ -204,7 +204,8 @@ tb.onclick=e=>{const b=e.target.closest('[data-l]');if(b){cur=b.dataset.l;q.valu
 
 // كاش على الموبايل عشان القائمة ما تتنزلش كل مرة. كل صلاحية بتقرأ الأجزاء المسموحة بس
 const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('list',1);r.onupgradeneeded=()=>r.result.createObjectStore('c');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-async function cache(key,val){try{const db=await idb();return await new Promise(ok=>{const s=db.transaction('c',val===undefined?'readonly':'readwrite').objectStore('c');const r=val===undefined?s.get(key):s.put(val,key);r.onsuccess=()=>ok(r.result);r.onerror=()=>ok()})}catch(e){}}
+const mem={};
+async function cache(key,val){if(val===undefined){if(mem[key])return mem[key]}else mem[key]=val;try{const db=await idb();return await new Promise(ok=>{const s=db.transaction('c',val===undefined?'readonly':'readwrite').objectStore('c');const r=val===undefined?s.get(key):s.put(val,key);r.onsuccess=()=>{if(val===undefined&&r.result)mem[key]=r.result;ok(r.result)};r.onerror=()=>ok()})}catch(e){}}
 // نسخة محفوظة لكل مستوى أسعار، عشان اللي يشوف القطاعي ميتحمّلش له غيره
 async function snapshot(list,level){
   const key=list+'@'+level, hit=await cache(key);
@@ -221,20 +222,27 @@ async function snapshot(list,level){
 }
 const level=()=>Math.min(me.r,3);
 async function prefetch(lists){for(const x of lists){if(!me)return;await snapshot(x,level()).catch(()=>{})}}
+const breathe=()=>new Promise(ok=>setTimeout(ok));
+let shownList='';
 async function openList(){
-  const s=++session, list=cur;
-  D=[];K=[];cb.textContent=cp.textContent='';l.innerHTML='';n.textContent='جارٍ تحميل القائمة...';
+  const s=++session, list=cur, same=shownList===list+'@'+level()&&D.length;
+  if(!same){D=[];K=[];cb.textContent=cp.textContent='';l.innerHTML='';n.textContent='جارٍ تحميل القائمة...'}
   try{
     const snap=await snapshot(list,level());
     if(s!==session)return;
-    if(!snap){version=snap&&snap.v;n.textContent='';l.innerHTML=`<div class="card home"><h2>${LS[list]}</h2><p>القائمة لسه ما اتضافتش.</p></div>`;return}
     version=snap&&snap.v;
-    const {base,whole,buy}=snap;
-    D=base.map((b,i)=>{const r=Array(15).fill('');BASE.forEach((col,k)=>r[col]=b[k]);if(whole)r[3]=whole[i];if(buy)r[6]=buy[i];return r});
-    K=D.map(r=>[norm(r[1]),norm([r[1],r[11],r[12],r[10],r[9],r[0]].join(' '))]);
+    if(!snap){D=[];K=[];shownList='';n.textContent='';l.innerHTML=`<div class="card home"><h2>${LS[list]}</h2><p>القائمة لسه ما اتضافتش.</p></div>`;return}
+    const {base:rows,whole,buy}=snap, data=[], keys=[];
+    for(let i=0;i<rows.length;i++){
+      const r=Array(15).fill('');BASE.forEach((col,k)=>r[col]=rows[i][k]);if(whole)r[3]=whole[i];if(buy)r[6]=buy[i];
+      data.push(r);
+      keys.push([norm(r[1]),norm([r[1],r[11],r[12],r[10],r[9],r[0]].join(' ')),norm(base(r[1]))]);
+      if(i%1000===999){await breathe();if(s!==session)return}
+    }
+    D=data;K=keys;shownList=list+'@'+level();
     cb.textContent=num(D.length)+' كتاب';cp.textContent=num(new Set(D.map(r=>r[10]).filter(Boolean)).size)+' ناشر';
     go();
-  }catch(e){if(s===session){n.textContent='';l.innerHTML=`<div class="card home"><p>تعذر تحميل القائمة: ${esc(e.message)}</p></div>`}}
+  }catch(e){if(s===session){D=[];K=[];shownList='';n.textContent='';l.innerHTML=`<div class="card home"><p>تعذر تحميل القائمة: ${esc(e.message)}</p></div>`}}
 }
 
 /* ---------- البحث والعرض ---------- */
@@ -254,7 +262,7 @@ function go(){
   l.innerHTML='';shown=0;
   if(!v&&!all){n.textContent='';l.innerHTML=`<div class="card home"><h2>${num(D.length)} كتاب في القائمة</h2><p>اكتب أو قول اسم الكتاب وهنطلّعلك سعر القطاعي وكل إصداراته.</p><h4>جرّب تبحث عن:</h4><div class="chips">${['الأدب المفرد','بلوغ المرام','رياض الصالحين','قصص الأنبياء','شرح العقيدة الطحاوية','صحيح البخاري'].map(x=>`<button>${x}</button>`).join('')}</div><button class="gold" id="al">تصفّح كل الكتب</button></div>`;return}
   const h=[];D.forEach((r,i)=>{if(!v||w.every(x=>K[i][1].includes(x)))h.push([!v?0:String(r[0])===v?0:K[i][0].startsWith(v)?1:K[i][0].includes(v)?2:3,i])});h.sort((a,b)=>a[0]-b[0]);
-  const m=new Map;for(const [,i] of h){const t=norm(base(D[i][1]));m.has(t)?m.get(t).push(i):m.set(t,[i])}G=[...m.values()];
+  const m=new Map;for(const [,i] of h){const t=K[i][2];m.has(t)?m.get(t).push(i):m.set(t,[i])}G=[...m.values()];
   n.textContent=h.length?`لقينا ${num(h.length)} كتاب في ${num(G.length)} عنوان`:'مفيش كتاب بالاسم ده';more();
 }
 const EYE='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -263,8 +271,11 @@ function openCard(i){
   bx.innerHTML=`<h2>${esc(r[1])}</h2>${line('المؤلف',r[11])}${line('الناشر',r[10])}<div class="ps"><div>قطاعي<b>${val(r[5])}</b></div>${me.r>1?`<div class="w">جملة<b>${val(r[3])}</b></div>`:''}${me.r>2?`<button class="buy" aria-pressed="false" data-v="${val(r[6])}"><span>شراء ${EYE}</span><b>•••</b></button>`:''}</div><div class="tb">${[0,4,2,7,8,9,12,13,14].map(j=>`<div class="f">${HEAD[j]}<b>${val(r[j])}</b></div>`).join('')}</div><button class="x">إغلاق</button>`;
   sh.className='on';bx.scrollTop=0;
 }
-const setQ=v=>{q.value=v;all=false;go()};
-q.oninput=()=>{all=false;go()};
+const setQ=v=>{clearTimeout(typing);q.value=v;all=false;go()};
+let typing;
+q.oninput=()=>{all=false;cl.style.display=q.value?'block':'none';clearTimeout(typing);typing=setTimeout(go,220)};
+// الكيبورد بيغطي نص الشاشة: نطلّع خانة البحث لفوق عشان النتايج تبان
+q.onfocus=()=>setTimeout(()=>q.closest('.s').scrollIntoView({block:'start',behavior:'smooth'}),300);
 cl.onclick=()=>{setQ('');q.focus()};
 l.onclick=e=>{const t=e.target,c=t.closest('.ed');if(c){q.blur();openCard(+c.dataset.i)}else if(t.id==='mr')more();else if(t.id==='al'){all=true;go()}else if(t.closest('.chips button'))setQ(t.textContent)};
 sh.onclick=e=>{
