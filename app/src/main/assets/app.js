@@ -251,7 +251,8 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const val=x=>x===''||x===undefined?'—':esc(x), num=x=>x.toLocaleString('en');
 const base=s=>String(s).replace(/\s+-\s+دار.*$/,'');
 const line=(k,v)=>v===''?'':`<div><i>${k}:</i> ${esc(v)}</div>`;
-const ed=(i,k)=>{const r=D[i];return `<div class="ed" data-i="${i}">${k?`<span class="no">${k}</span>`:''}<div class="inf">${line('المؤلف',r[11])}${line('المحقق',r[12])}${line('الناشر',r[10])}<span class="tag">كود: ${esc(r[0])}</span>${r[9]===''?'':`<span class="tag">التصنيف: ${esc(r[9])}</span>`}</div><div class="pr">سعر القطاعي<b>${val(r[5])}<small>جنيه</small></b></div></div>`};
+const shelf=r=>[r[7],r[8]].filter(x=>x!=='').map(esc).join(' • ');
+const ed=(i,k)=>{const r=D[i];return `<div class="ed" data-i="${i}">${k?`<span class="no">${k}</span>`:''}<div class="inf">${r[10]===''?'':`<div class="pub">🏛 ${esc(r[10])}</div>`}${shelf(r)?`<div class="rack">📍 الرف: <b>${shelf(r)}</b></div>`:''}${line('المؤلف',r[11])}${line('المحقق',r[12])}<span class="tag">كود: ${esc(r[0])}</span>${r[9]===''?'':`<span class="tag">التصنيف: ${esc(r[9])}</span>`}</div><div class="pr">سعر القطاعي<b>${val(r[5])}<small>جنيه</small></b></div></div>`};
 function more(){
   const p=G.slice(shown,shown+30);shown+=p.length;const old=$('mr');if(old)old.remove();
   l.insertAdjacentHTML('beforeend',p.map(g=>`<article class="card"><div class="th"><h3>${esc(base(D[g[0]][1]))}</h3>${g.length>1?`<span class="badge">${g.length===2?'إصداران':g.length+(g.length<11?' إصدارات':' إصدار')}</span>`:''}</div>${g.map((i,k)=>ed(i,g.length>1?k+1:0)).join('')}</article>`).join('')+(shown<G.length?'<button class="gold" id="mr">عرض المزيد</button>':''));
@@ -266,10 +267,34 @@ function go(){
   n.textContent=h.length?`لقينا ${num(h.length)} كتاب في ${num(G.length)} عنوان`:'مفيش كتاب بالاسم ده';more();
 }
 const EYE='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2 12s3.600-7 10-7 10 7 10 7-3.600 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
+let openAt=-1;
 function openCard(i){
-  const r=D[i];
-  bx.innerHTML=`<h2>${esc(r[1])}</h2>${line('المؤلف',r[11])}${line('الناشر',r[10])}<div class="ps"><div>قطاعي<b>${val(r[5])}</b></div>${me.r>1?`<div class="w">جملة<b>${val(r[3])}</b></div>`:''}${me.r>2?`<button class="buy" aria-pressed="false" data-v="${val(r[6])}"><span>شراء ${EYE}</span><b>•••</b></button>`:''}</div><div class="tb">${[0,4,2,7,8,9,12,13,14].map(j=>`<div class="f">${HEAD[j]}<b>${val(r[j])}</b></div>`).join('')}</div><button class="x">إغلاق</button>`;
+  openAt=i;const r=D[i];
+  const order=q.value||all?G.flat():[i], at=order.indexOf(i);
+  bx.innerHTML=`<div class="grab"></div><div class="hint">${at+1} من ${order.length} • اسحب لفوق للكتاب اللي بعده، ولتحت للإغلاق</div><h2>${esc(r[1])}</h2>${r[10]===''?'':`<div class="pub">🏛 ${esc(r[10])}</div>`}${line('المؤلف',r[11])}<div class="ps"><div>قطاعي<b>${val(r[5])}</b></div>${me.r>1?`<div class="w">جملة<b>${val(r[3])}</b></div>`:''}${me.r>2?`<button class="buy" aria-pressed="false" data-v="${val(r[6])}"><span>شراء ${EYE}</span><b>•••</b></button>`:''}</div><div class="tb">${[0,4,2,7,8,9,12,13,14].map(j=>`<div class="f">${HEAD[j]}<b>${val(r[j])}</b></div>`).join('')}</div><button class="x">إغلاق</button>`;
   sh.className='on';bx.scrollTop=0;
+}
+// السحب بيشتغل بس لما البطاقة تكون في أولها (للإغلاق) أو في آخرها (للي بعده)، عشان التمرير يفضل شغال
+let drag=null;
+bx.addEventListener('touchstart',e=>{drag=e.touches.length===1?{y:e.touches[0].clientY,x:e.touches[0].clientX,dy:0,top:bx.scrollTop<=0,end:bx.scrollTop+bx.clientHeight>=bx.scrollHeight-2}:null},{passive:true});
+bx.addEventListener('touchmove',e=>{
+  if(!drag)return;
+  const dy=e.touches[0].clientY-drag.y, dx=e.touches[0].clientX-drag.x;
+  if((dy>0&&drag.top||dy<0&&drag.end)&&Math.abs(dy)>Math.abs(dx)){drag.dy=dy;e.preventDefault();bx.style.transform=`translateY(${dy}px)`}
+  else{drag.dy=0;bx.style.transform=''}
+},{passive:false});
+function release(cancelled){
+  if(!drag)return;const dy=cancelled?0:drag.dy;drag=null;bx.style.transform='';
+  if(dy>90){sh.className='';return}
+  if(dy<-90)nextCard();
+}
+bx.addEventListener('touchend',()=>release(false));
+bx.addEventListener('touchcancel',()=>release(true));
+function nextCard(){
+  const order=q.value||all?G.flat():[], next=order[order.indexOf(openAt)+1];
+  if(next===undefined){const h=bx.querySelector('.hint');if(h)h.textContent='ده آخر كتاب في النتايج';return}
+  openCard(next);
+  bx.style.animation='none';void bx.offsetWidth;bx.style.animation='';
 }
 const setQ=v=>{clearTimeout(typing);q.value=v;all=false;go()};
 let typing;
