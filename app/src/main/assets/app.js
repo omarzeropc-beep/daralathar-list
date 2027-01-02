@@ -262,10 +262,12 @@ async function snapshot(list,level){
   const key=list+'@'+level, hit=await cache(key);
   if(me&&me.offline){if(hit)return hit;const e=new Error('القائمة دي لسه متنزلتش على الموبايل، افتحها مرة والنت شغال');throw e}
   let meta;
-  try{meta=await getDoc(`lists/${list}/meta/info`)}catch(e){if(e.offline&&hit)return hit;throw e}
+  // v2: مكان القوائم الجديد اللي النسخ القديمة ما تعرفوش. info القديم لحد ما المدير ينقل
+  let pre='v2_';
+  try{meta=await getDoc(`lists/${list}/meta/v2`);if(!meta){pre='';meta=await getDoc(`lists/${list}/meta/info`)}}catch(e){if(e.offline&&hit)return hit;throw e}
   if(!meta){await cache(key,null);return null}
   if(hit&&hit.v===meta.v)return hit;
-  const part=async name=>(await Promise.all(Array.from({length:meta.chunks},(_,i)=>getDoc(`lists/${list}/${name}/${i}`)))).flatMap(c=>JSON.parse(c.d));
+  const part=async name=>(await Promise.all(Array.from({length:meta.chunks},(_,i)=>getDoc(`lists/${list}/${name}/${pre}${i}`)))).flatMap(c=>JSON.parse(c.d));
   try{
     const [base,whole,buy]=await Promise.all([part('base'),level>1?part('whole'):null,level>2?part('buy'):null]);
     const snap={v:meta.v,base,whole,buy};await cache(key,snap);return snap;
@@ -411,6 +413,7 @@ ${boss||!u.id?'':'<button class="ghost" data-del>حذف المستخدم</button
 function admin(msg=''){
   ab.innerHTML=`<h2>التحكم</h2><div class="msg" id="msg">${esc(msg)}</div>
 <button class="gold" id="subs">📱 الاشتراكات والموبايلات</button>
+<button class="ghost" id="force">⬆️ إلزام الكل بآخر نسخة</button>
 <button class="ghost" data-up="all">📤 رفع ملف Excel: قائمة كل الكتب</button>
 <button class="ghost" data-up="fair">📤 رفع ملف Excel: قائمة المعرض</button>
 <button class="ghost" id="imp">👥 استيراد ملف المستخدمين</button>
@@ -456,6 +459,7 @@ $('lock').onclick=lockClick;
 ab.onclick=async e=>{
   const t=e.target;
   if(t.closest('[data-sub]'))return subsClick(e);
+  if(t.id==='force')return forceUpdate();
   if(t.id==='subs'){try{await loadSubs()}catch(err){say(err.status===403?'انشر قواعد Firebase الجديدة الأول':err.message)}return}
   if(t.id==='bk'){ad.hidden=true;return}
   if(t.id==='add'){t.insertAdjacentHTML('beforebegin',row({n:'',r:1,l:['all']}));return}
@@ -496,10 +500,35 @@ async function upload(list,rows){
   for(const [name,pick] of Object.entries(parts))
     for(let i=0;i<chunks;i++){
       say(`جارٍ الرفع... ${name} ${i+1}/${chunks}`);
-      await setDoc(`lists/${list}/${name}/${i}`,{d:JSON.stringify(rows.slice(i*CHUNK,(i+1)*CHUNK).map(pick))});
+      await setDoc(`lists/${list}/${name}/v2_${i}`,{d:JSON.stringify(rows.slice(i*CHUNK,(i+1)*CHUNK).map(pick))});
     }
-  await setDoc(`lists/${list}/meta/info`,{chunks,v,count:rows.length});
+  await setDoc(`lists/${list}/meta/v2`,{chunks,v,count:rows.length});
+  await delDoc(`lists/${list}/meta/info`);
 }
+// مرة واحدة: ننقل القوائم للمكان الجديد ونمسح القديم، فالنسخ القديمة ما تشوفش القايمة
+let migrating=false;
+async function migrate(){
+  if(migrating)return;migrating=true;
+  try{
+    let moved=0;
+    for(const list of Object.keys(LS)){
+      const meta=await getDoc(`lists/${list}/meta/info`);if(!meta)continue;
+      const olds=[];for(const name of ['base','whole','buy'])for(let i=0;i<meta.chunks;i++)olds.push([name,i]);
+      if(!await getDoc(`lists/${list}/meta/v2`)){
+        for(const [name,i] of olds){
+          const r=await call(DB+`lists/${list}/${name}/${i}`,'GET');
+          await call(DB+`lists/${list}/${name}/v2_${i}`,'PATCH',{fields:r.fields});
+        }
+        await setDoc(`lists/${list}/meta/v2`,meta);
+      }
+      await delDoc(`lists/${list}/meta/info`);moved++;
+      for(const [name,i] of olds)await delDoc(`lists/${list}/${name}/${i}`).catch(()=>{});
+    }
+    if(moved)alert('✓ القوائم اتنقلت للمكان الجديد. النسخ القديمة من التطبيق مش هتشوفها.');
+  }catch(e){} // لو النت قطع بيكمل المرة الجاية
+  finally{migrating=false}
+}
+
 file.onchange=async()=>{
   const f=file.files[0];if(!f)return;
   try{

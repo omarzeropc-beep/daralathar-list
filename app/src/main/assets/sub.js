@@ -1,6 +1,8 @@
 'use strict';
 // الاشتراك: كل موبايل ليه مدة بيحددها المدير. الملف ده بيتحمّل قبل app.js وبيستخدم دواله وقت التشغيل بس
 const DAY=864e5, FOREVER=4102444800000;
+// رقم النسخة: 2.2 تبقى 202 (صفر = متصفح، ما بنلزموش)
+const appVer=()=>{try{const [a,b]=String(Native.version()).split('.').map(Number);return a*100+(b||0)||0}catch(e){return 0}};
 const lic=()=>{try{return JSON.parse(store.get('lic'))}catch(e){return null}};
 const saveLic=x=>store.set('lic',JSON.stringify(x));
 
@@ -16,7 +18,9 @@ const patch=(path,data)=>call(DB+path+'?'+Object.keys(data).map(k=>'updateMask.f
 // الحالة من المحفوظ على الموبايل، فبتشتغل من غير نت
 function state(){
   const x=lic();
-  if(!me||me.r>3||!x||!x.on)return {ok:true};
+  if(!me||me.r>3||!x)return {ok:true};
+  if(appVer()&&x.minVer>appVer())return {ok:false,why:'old'};
+  if(!x.on)return {ok:true};
   if(Date.now()<x.seen-6e5)return {ok:false,why:'clock'};
   if(Date.now()>x.seen){x.seen=Date.now();saveLic(x)}
   const now=x.srv+Math.max(0,x.seen-x.at);
@@ -29,18 +33,21 @@ function state(){
 }
 // بيسجّل الموبايل ويجيب مدته وقت ما يكون فيه نت
 async function check(user){
-  if(!user||!user.uid||user.r>3)return;
+  if(!user||!user.uid)return;
+  if(user.r>3){migrate();return}
   try{
     const s=await getDoc('settings/access'), d=phone();
     const r=await patch('devices/'+d.id,{id:d.id,name:d.name,model:d.model,user:user.n,uid:user.uid,seen:Date.now()});
-    if(!s||!s.on){saveLic({on:0});return}
+    const minVer=s&&s.minVer||0;
+    if(!s||!s.on){saveLic({on:0,minVer});return}
     const f=obj(r.fields), srv=Date.parse(r.updateTime)||Date.now();
-    saveLic({on:1,until:f.until||0,blocked:f.blocked||0,graceUntil:s.graceUntil||0,warnDays:s.warnDays||7,offlineDays:Math.min(s.offlineDays||7,7),srv,at:Date.now(),seen:Date.now()});
+    saveLic({on:1,minVer,until:f.until||0,blocked:f.blocked||0,graceUntil:s.graceUntil||0,warnDays:s.warnDays||7,offlineDays:Math.min(s.offlineDays||7,7),srv,at:Date.now(),seen:Date.now()});
   }catch(e){return e.status} // من غير نت أو القواعد لسه ما اتنشرتش: نفضل على آخر حالة محفوظة
 }
 
 const days=d=>d===1?'يوم واحد':d===2?'يومين':d<11?d+' أيام':d+' يوم';
 const WHY={
+  old:['⬆️','لازم تحدّث التطبيق','النسخة دي قديمة. اضغط «تحديث التطبيق» وبعدها «حاول تاني».'],
   blocked:['⛔','اشتراكك متوقف','كلّم عمر عشان يشغّله.'],
   ended:['⌛','اشتراكك انتهى','كلّم عمر للتجديد.'],
   pending:['📱','الموبايل ده مستني الموافقة','ابعت لعمر اسم الموبايل عشان يفعّله.'],
@@ -120,9 +127,17 @@ ${d.until?'':`<button class="gold" data-sub="ok">موافقة (${TERMS.find(x=>x
 <button class="x" data-sub="back">رجوع</button>`;
   ad.hidden=false;
 }
+// أي نسخة أقدم من نسخة المدير الحالية بتتقفل
+async function forceUpdate(){
+  const v=appVer();
+  if(!v){say('الزرار ده بيشتغل من التطبيق بس');return}
+  if(!confirm('أي موبايل على نسخة أقدم هيتقفل لحد ما يحدّث. متأكد؟'))return;
+  try{await patch('settings/access',{minVer:v});say('✓ أي نسخة أقدم من دي هتتقفل')}
+  catch(e){say(e.status===403?'انشر قواعد Firebase الجديدة الأول':e.message)}
+}
 const readSettings=()=>{
   const v=k=>+ab.querySelector(`[data-s=${k}]`).value, clamp=(x,max,def)=>x>=1?Math.min(Math.round(x),max):def;
-  return {on:subs.set.on,graceUntil:subs.set.graceUntil,warnDays:clamp(v('warnDays'),30,7),offlineDays:clamp(v('offlineDays'),7,7),months:v('months')};
+  return {minVer:subs.set.minVer||0,on:subs.set.on,graceUntil:subs.set.graceUntil,warnDays:clamp(v('warnDays'),30,7),offlineDays:clamp(v('offlineDays'),7,7),months:v('months')};
 };
 async function subsClick(e){
   const t=e.target.closest('[data-sub]');if(!t||t.type==='date'&&(e.type!=='change'||!t.value))return;
