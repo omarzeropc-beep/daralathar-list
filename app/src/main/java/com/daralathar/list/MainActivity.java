@@ -142,6 +142,21 @@ public class MainActivity extends Activity {
             });
         }
 
+        // هوية الموبايل واسمه، عشان المدير يحدد مدة كل موبايل
+        @JavascriptInterface
+        public String device() {
+            String id = android.provider.Settings.Secure.getString(getContentResolver(),
+                android.provider.Settings.Secure.ANDROID_ID);
+            String model = android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL;
+            String name = android.provider.Settings.Global.getString(getContentResolver(), "device_name");
+            try {
+                return new JSONObject().put("id", "a" + id).put("model", model)
+                    .put("name", name == null || name.trim().isEmpty() ? model : name).toString();
+            } catch (org.json.JSONException e) {
+                return "";
+            }
+        }
+
         @JavascriptInterface
         public void update() {
             runOnUiThread(() -> Updater.check(MainActivity.this, true));

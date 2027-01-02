@@ -102,8 +102,10 @@ document.addEventListener('visibilitychange',()=>{
   if(!me)return;
   if(document.visibilityState==='hidden'){keepSession(hiddenSince()||Date.now());return}
   const s=session_.get();
-  if(s&&s.at&&Date.now()-s.at>GRACE){asked=false;out.onclick()}else keepSession(0);
+  if(s&&s.at&&Date.now()-s.at>GRACE){asked=false;out.onclick()}else{keepSession(0);gate();recheck()}
 });
+// الإيقاف بيوصل للتطبيق المفتوح خلال دقايق
+setInterval(()=>{if(me&&document.visibilityState!=='hidden'){gate();recheck()}},3*60000);
 function restore(){
   const s=session_.get(), u=s&&saved()[s.id];
   if(!u||!s.at||Date.now()-s.at>GRACE){session_.set(null);return}
@@ -127,6 +129,8 @@ async function resume(user){
     if(me!==user)return;
     if(!p)return kick(user.id,'الحساب ده اتلغى أو الباسورد اتغير');
     const all_=saved();if(all_[p.id]){Object.assign(all_[p.id],{n:p.n,r:p.r,l:p.l,at:Date.now()});store.set('offline',JSON.stringify(all_))}
+    await check({...p,uid:j.user_id});
+    if(me!==user)return;
     const changed=p.r!==user.r||String(p.l)!==String(user.l);
     if(changed)sh.className='';
     enter({...p,uid:j.user_id,email:user.email});
@@ -166,7 +170,7 @@ async function loadDir(){
 function enter(user){
   me=user;store.set('pin',pin.checked?me.id:null);keepSession(hiddenSince());
   pw.value='';er.textContent='';who.textContent='👤 '+me.n;mg.hidden=me.offline||me.r<4;lg.hidden=true;
-  const mine=myLists();if(!mine.includes(cur))cur=mine[0];tabs();
+  const mine=myLists();if(!mine.includes(cur))cur=mine[0];tabs();gate();
 }
 async function verify(email,password){
   const a=await signIn(email,secret(password));
@@ -185,7 +189,7 @@ async function sync(user,email,password){
     const p=await verify(email,password);
     if(me!==user)return;
     if(!p)return kick(user.id,'الحساب ده اتلغى');
-    await remember(p,password);
+    await remember(p,password);await check(p);
     if(me!==user)return;
     const changed=p.r!==user.r||String(p.l)!==String(user.l);
     if(changed)sh.className='';
@@ -224,7 +228,7 @@ async function login(email,byFinger){
     try{
       p=await verify(email,password);
       if(!p){forget(chosen);bioDrop(chosen);throw new Error('الحساب ده اتلغى')}
-      await remember(p,password);
+      await remember(p,password);await check(p);
     }catch(e){
       if(!e.offline)throw e;
       await offlineLogin(chosen,password);throw e;
@@ -240,7 +244,7 @@ $('go').onclick=()=>login(dir[us.value]&&dir[us.value].e);
 pw.onkeydown=e=>{if(e.key==='Enter')$('go').onclick()};
 owner.onclick=()=>login(OWNER);
 see.onchange=()=>pw.type=see.checked?'text':'password';
-out.onclick=()=>{session_.set(null);rtoken='';clearTimeout(typing);shownList='';session++;token='';me=null;D=[];K=[];G=[];q.value='';sh.className='';bx.innerHTML='';l.innerHTML='';ad.hidden=true;lg.hidden=false;loadDir()};
+out.onclick=()=>{session_.set(null);rtoken='';clearTimeout(typing);shownList='';session++;token='';me=null;D=[];K=[];G=[];q.value='';sh.className='';bx.innerHTML='';l.innerHTML='';ad.hidden=true;lg.hidden=false;gate();loadDir()};
 const update=()=>window.Native?Native.update():alert('التحديث بيشتغل من التطبيق بس');
 up.onclick=up2.onclick=update;
 
@@ -268,10 +272,11 @@ async function snapshot(list,level){
   }catch(e){if(e.offline&&hit)return hit;throw e}
 }
 const level=()=>Math.min(me.r,3);
-async function prefetch(lists){for(const x of lists){if(!me)return;await snapshot(x,level()).catch(()=>{})}}
+async function prefetch(lists){for(const x of lists){if(!me||!state().ok)return;await snapshot(x,level()).catch(()=>{})}}
 const breathe=()=>new Promise(ok=>setTimeout(ok));
 let shownList='';
 async function openList(){
+  if(!state().ok)return;
   const s=++session, list=cur, same=shownList===list+'@'+level()&&D.length;
   if(!same){D=[];K=[];cb.textContent=cp.textContent='';l.innerHTML='';n.textContent='جارٍ تحميل القائمة...'}
   try{
@@ -390,7 +395,7 @@ sh.onclick=e=>{
 };
 window.onVoice=t=>setQ(String(t).replace(/[.؟!]+$/,''));
 mic.onclick=()=>window.Native?Native.voice():alert('الصوت بيشتغل من التطبيق بس');
-window.onBack=()=>{if(sh.className){sh.className='';return true}if(!ad.hidden){ad.hidden=true;return true}return false};
+window.onBack=()=>{if(!$('lock').hidden)return false;if(sh.className){sh.className='';return true}if(!ad.hidden){ad.hidden=true;return true}return false};
 
 /* ---------- التحكم ---------- */
 const saveDir=async()=>{
@@ -405,6 +410,7 @@ const row=u=>{const boss=u.id==='owner';return `<div class="u" data-id="${esc(u.
 ${boss||!u.id?'':'<button class="ghost" data-del>حذف المستخدم</button>'}</div>`};
 function admin(msg=''){
   ab.innerHTML=`<h2>التحكم</h2><div class="msg" id="msg">${esc(msg)}</div>
+<button class="gold" id="subs">📱 الاشتراكات والموبايلات</button>
 <button class="ghost" data-up="all">📤 رفع ملف Excel: قائمة كل الكتب</button>
 <button class="ghost" data-up="fair">📤 رفع ملف Excel: قائمة المعرض</button>
 <button class="ghost" id="imp">👥 استيراد ملف المستخدمين</button>
@@ -445,8 +451,12 @@ function formItems(){
   }).filter(Boolean);
 }
 let upTarget='';
+ab.onchange=e=>{if(e.target.dataset.sub==='date')subsClick(e)};
+$('lock').onclick=lockClick;
 ab.onclick=async e=>{
   const t=e.target;
+  if(t.closest('[data-sub]'))return subsClick(e);
+  if(t.id==='subs'){try{await loadSubs()}catch(err){say(err.status===403?'انشر قواعد Firebase الجديدة الأول':err.message)}return}
   if(t.id==='bk'){ad.hidden=true;return}
   if(t.id==='add'){t.insertAdjacentHTML('beforebegin',row({n:'',r:1,l:['all']}));return}
   if(t.dataset.up){upTarget=t.dataset.up;file.accept='';file.value='';file.click();return}

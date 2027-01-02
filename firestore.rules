@@ -15,6 +15,18 @@ service cloud.firestore {
       allow read: if signed() && (request.auth.uid == uid || isAdmin());
       allow write: if isAdmin();
     }
+    // الاشتراك: الإعدادات والمدد ما يكتبهاش غير المدير
+    match /settings/{doc} { allow read: if signed(); allow write: if isAdmin(); }
+    match /devices/{id} {
+      function mine() { return ['id', 'name', 'model', 'user', 'uid', 'seen']; }
+      allow get: if signed();
+      allow list, delete: if isAdmin();
+      // الموبايل يسجّل بياناته بس، وما يقدرش يلمس المدة ولا الإيقاف
+      allow create: if isAdmin() || (hasProfile() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(mine()));
+      allow update: if isAdmin() || (hasProfile() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(mine()));
+    }
     match /lists/{list} {
       match /meta/{doc}  { allow read: if sees(list, 1); allow write: if isAdmin(); }
       match /base/{doc}  { allow read: if sees(list, 1); allow write: if isAdmin(); }

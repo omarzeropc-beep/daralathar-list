@@ -12,7 +12,7 @@
   <div class="s"><div class="in"><input id="q" placeholder="اكتب اسم الكتاب أو المؤلف..." autocomplete="off"><button id="cl" aria-label="مسح">✕</button></div>
   <button id="mic" aria-label="بحث بالصوت"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
 </div></header>
-<main><div id="n"></div><div id="l"></div></main>
+<main><div id="warn" hidden></div><div id="n"></div><div id="l"></div></main>
 <div id="lg">
   <div class="hero"><img alt="دار الآثار" src="logo.png"><h2>قائمة دار الآثار</h2><p>أهلًا بك، ادخل للبحث في القائمة</p>
     <svg class="wave" viewBox="0 0 400 46" preserveAspectRatio="none"><path d="M0 46V20C70 -4 140 -2 205 16S330 40 400 10V46Z"/></svg></div>
@@ -32,7 +32,9 @@
 </div>
 <div id="ad" hidden><div class="box" id="ab"></div></div>
 <div id="sh"><div id="bx"></div></div>
+<div id="lock" hidden></div>
 <input type="file" id="file" hidden>
 <script src="xlsx.full.min.js"></script>
+<script src="sub.js"></script>
 <script src="app.js"></script>
 </body></html>
